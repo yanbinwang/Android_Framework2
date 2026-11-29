@@ -5,10 +5,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.view.ViewTreeObserver
 import com.example.common.BaseApplication.Companion.lastClickTime
 import com.example.common.base.BaseActivity
-import com.example.common.base.page.getFadePreview
+import com.example.common.base.page.getFadeDelayedFinish
 import com.example.common.config.RouterPath
 import com.example.common.utils.applyFullScreen
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
@@ -172,7 +171,7 @@ class SplashActivity : BaseActivity<ActivitySplashBinding>() {
 //            } else {
 //                ARouterPath.LaunchActivity
 //            }, options = getFadePreview())
-            navigation(RouterPath.MainActivity, options = getFadePreview())
+            navigation(RouterPath.MainActivity, options = getFadeDelayedFinish())
         }
         if (isDelay) {
             launch(Main.immediate) {
