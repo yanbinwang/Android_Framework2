@@ -226,7 +226,7 @@ fun Context?.getSlideOptions(): ActivityOptionsCompat? {
 /**
  * 页面如果在栈底,跳转拉起新页面的时候采用当前配置,过渡掉系统动画
  */
-fun FragmentActivity?.getNonePreview(): ActivityOptionsCompat? {
+fun FragmentActivity?.getNoneDelayedFinish(): ActivityOptionsCompat? {
     this ?: return null
     return getNoneOptions().apply {
         schedule({
@@ -235,7 +235,7 @@ fun FragmentActivity?.getNonePreview(): ActivityOptionsCompat? {
     }
 }
 
-fun FragmentActivity?.getFadePreview(): ActivityOptionsCompat? {
+fun FragmentActivity?.getFadeDelayedFinish(): ActivityOptionsCompat? {
     this ?: return null
     return getFadeOptions().apply {
         schedule({
@@ -244,7 +244,7 @@ fun FragmentActivity?.getFadePreview(): ActivityOptionsCompat? {
     }
 }
 
-fun FragmentActivity?.getSlidePreview(): ActivityOptionsCompat? {
+fun FragmentActivity?.getSlideDelayedFinish(): ActivityOptionsCompat? {
     this ?: return null
     return getSlideOptions().apply {
         schedule({
@@ -314,8 +314,8 @@ private fun addNonNullViewToTransitionParticipants(view: View?, participants: Ar
 
 /**
  * 获取当前 Activity 窗口的尺寸快照 (依赖 window-core-android)
- * 【注意】本方法仅返回调用瞬间的窗口快照，**不会自动监听窗口变化**；
- * 如需窗口尺寸变更自动刷新UI，需要配合 WindowInfoTracker 监听，每次布局变更后重新调用本方法。
+ * 【注意】本方法仅返回调用瞬间的窗口快照，不会自动监听窗口变化
+ * 如需窗口尺寸变更自动刷新UI，需要配合 WindowInfoTracker 监听，每次布局变更后重新调用本方法
  *
  * 使用示例:
  *  val sizeClass = currentWindowSizeClass()

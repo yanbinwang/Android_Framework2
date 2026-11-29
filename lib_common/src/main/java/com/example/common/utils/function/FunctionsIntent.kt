@@ -286,11 +286,11 @@ fun Context?.pullUpNotification() {
 }
 
 /**
- * 拉起app
- * AndroidMainFest中写入包名配置清单
+ * 拉起 App
+ * AndroidMainFest 中写入包名配置清单
  * <queries>
- * <package android:name="com.google.android.apps.walletnfcrel" />
- * <package android:name="com.phonepe.app" />
+ *  <package android:name="com.google.android.apps.walletnfcrel" />
+ *  <package android:name="com.phonepe.app" />
  * </queries>
  */
 fun Context?.pullUpPackage(packageName: String) {
@@ -332,13 +332,14 @@ fun Context?.pullUpOtherApp(uri: Uri) {
 }
 
 /**
- * 从google搜索内容
+ * 唤起系统网页搜索，由用户设备默认支持WEB_SEARCH的应用执行搜索
+ * @param text 搜索关键词
  */
-fun Context?.toGoogleSearch(searchText: String) {
+fun Context?.toSearch(text: String) {
     this ?: return
     try {
         startActivity(Intent(Intent.ACTION_WEB_SEARCH).apply {
-            putExtra(SearchManager.QUERY, searchText)
+            putExtra(SearchManager.QUERY, text)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     } catch (e: Exception) {
@@ -361,7 +362,7 @@ fun Context?.toBrowser(url: String) {
 }
 
 /**
- * 显示地图
+ * 显示地图 (唤起设备上任意支持 geo 协议的地图 App)
  */
 fun Context?.toMap(longitude: Double, latitude: Double) {
     this ?: return
@@ -377,7 +378,7 @@ fun Context?.toMap(longitude: Double, latitude: Double) {
 /**
  * 拨打电话
  */
-fun Context?.toPhone(tel: String) {
+fun Context?.toDial(tel: String) {
     this ?: return
     try {
         startActivity(Intent(Intent.ACTION_DIAL, "tel:$tel".toUri()).apply {
@@ -390,16 +391,10 @@ fun Context?.toPhone(tel: String) {
 
 /**
  * 调用发短信的程序
+ * @param tel 收件人
+ * @param text 短信内容
  */
-fun Context?.toSMS(text: String) {
-    this ?: return
-    toSMSApp("", text)
-}
-
-/**
- * 发短信
- */
-fun Context?.toSMSApp(tel: String, text: String) {
+fun Context?.toSMS(tel: String = "", text: String) {
     this ?: return
     try {
         startActivity(Intent(Intent.ACTION_SENDTO, "smsto:$tel".toUri()).apply {
@@ -417,9 +412,14 @@ fun Context?.toSMSApp(tel: String, text: String) {
 fun Context?.openZip(filePath: String) = openFile(filePath, "application/x-zip-compressed")
 
 /**
- * 打开word
+ * 打开 Word
  */
 fun Context?.openWord(filePath: String) = openFile(filePath, "application/msword")
+
+/**
+ * 打开默认视频播放器
+ */
+fun Context?.openVideo(filePath: String) = openFile(filePath, "video/*")
 
 /**
  * 打开安装包
@@ -427,25 +427,20 @@ fun Context?.openWord(filePath: String) = openFile(filePath, "application/msword
 fun Context?.openSetupApk(filePath: String) = openFile(filePath, "application/vnd.android.package-archive")
 
 /**
- * 打开系统默认视频播放器
- */
-fun Context?.openVideo(filePath: String) = openFile(filePath, "video/*")
-
-/**
  * 统一开启文件
  * https://zhuanlan.zhihu.com/p/260340912
- * @filePath 完整绝对路径 -> /storage/emulated/0/Android/data/xxx/files/test.zip
+ * @filePath 完整绝对路径 (/storage/emulated/0/Android/data/xxx/files/test.zip)
  */
-fun Context?.openFile(filePath: String, type: String) {
+fun Context?.openFile(filePath: String, fileType: String) {
     this ?: return
     val file = File(filePath)
     if (file.isFileValid()) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW).apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    setDataAndType(FileProvider.getUriForFile(this@openFile, "${Constants.APPLICATION_ID}.fileProvider", file), type)
+                    setDataAndType(FileProvider.getUriForFile(this@openFile, "${Constants.APPLICATION_ID}.fileProvider", file), fileType)
                 } else {
-                    setDataAndType("file://$filePath".toUri(), type)
+                    setDataAndType("file://$filePath".toUri(), fileType)
                 }
                 // FLAG_ACTIVITY_NEW_TASK -> 系统创建一个全新任务栈 (返回时 → 回到文件管理器 / 系统页面，而不是应用，任何上下文都能调用（Activity / Application / View）)
                 flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
