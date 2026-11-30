@@ -349,7 +349,7 @@ fun FragmentActivity?.checkLargeScreen(): Boolean {
 }
 
 /**
- * 判断当前是否处于Activity‑Embedding分栏嵌入会话
+ * 判断当前是否处于 Activity‑Embedding 分栏嵌入会话
  * @return true 当前处于分栏；false 非分栏状态
  */
 fun FragmentActivity?.checkEmbed(): Boolean {
@@ -365,11 +365,18 @@ fun FragmentActivity?.checkEmbed(): Boolean {
  * 仅识别【同应用内 Embedding 分栏】；用户手动拖拽的跨App系统分屏，此方法返回 false
  * 1) 折叠大屏展开，App 全屏单栈运行，未命中 SplitPairRule/SplitPlaceholderRule → false（硬件支持分栏，但并未切分页面）
  * 2) 折叠大屏展开，命中分栏规则，两个 Activity 左右并排分栏运行 → true
- * 3) 极异常场景：折叠闭合小屏，却被分栏容器托管 → true
+ * 3) 极异常场景：折叠闭合小屏，却被分栏容器托管 → true（多为 ROM 容器状态残留，业务需兜底）
  */
 fun FragmentActivity?.isActivityEmbedded(): Boolean {
     this ?: return false
-    return ActivityEmbeddingController.getInstance(this).isActivityEmbedded(this)
+    // 部分 OEM 折叠 ROM，在 Activity 销毁后期调用该 API，会抛出 Window 相关 RuntimeException 或者返回不稳定 / 过期的缓存状态，导致判断错乱
+    if (isFinishing || isDestroyed) return false
+    // 原生 AOSP 不会抛，但部分厂商折叠 ROM 在窗口服务异常、Activity 销毁阶段调用会抛异常
+    return try {
+        ActivityEmbeddingController.getInstance(this).isActivityEmbedded(this)
+    } catch (_: Exception) {
+        false
+    }
 }
 
 /**
@@ -380,6 +387,7 @@ fun FragmentActivity?.isActivityEmbedded(): Boolean {
  */
 fun FragmentActivity?.isActivityEmbeddingAvailable(): Boolean {
     this ?: return false
+    if (isFinishing || isDestroyed) return false
     return SplitController.getInstance(this).splitSupportStatus == SplitController.SplitSupportStatus.SPLIT_AVAILABLE
 }
 
