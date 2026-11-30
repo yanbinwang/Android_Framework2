@@ -53,8 +53,8 @@ dependencies {
 //    // 调色盘 依赖
 //    api("androidx.palette:palette:1.0.0")
     // Glide 依赖
-    api("com.github.bumptech.glide:glide:5.0.9")
+    api("com.github.bumptech.glide:glide:5.0.10")
     // OkHttp 依赖
-    api("com.squareup.okhttp3:okhttp:5.5.0")
-    implementation("com.github.bumptech.glide:okhttp3-integration:5.0.9")
+    api("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.github.bumptech.glide:okhttp3-integration:5.0.10")
 }
