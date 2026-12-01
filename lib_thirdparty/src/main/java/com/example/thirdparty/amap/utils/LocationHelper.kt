@@ -21,12 +21,14 @@ import com.example.common.utils.builder.toast
 import com.example.common.utils.function.ActivityResultRegistrar
 import com.example.common.utils.function.string
 import com.example.common.utils.toJson
+import com.example.common.utils.toObj
 import com.example.common.widget.dialog.AppDialog
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
 import com.example.framework.utils.function.value.orFalse
 import com.example.thirdparty.R
 import com.example.thirdparty.utils.NotificationUtil.NOTIFY_ID_LOCATION
 import com.example.thirdparty.utils.NotificationUtil.builder
+import kotlinx.coroutines.Job
 
 /**
  *  Created by wangyanbin
@@ -38,6 +40,7 @@ import com.example.thirdparty.utils.NotificationUtil.builder
 class LocationHelper(private val activity: FragmentActivity, registrar: ActivityResultRegistrar) : AMapLocationListener, LifecycleEventObserver {
     private var isLocating = false
     private val retryDelay = 8000L
+    private var locateTimeoutJob: Job? = null
     private var listener: OnLocationListener? = null
     private var locationClient: AMapLocationClient? = null
     private val resultLauncher = registrar.registerResult { listener?.onGpsSetting(it.resultCode == Activity.RESULT_OK) }
@@ -70,12 +73,11 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
             locationPurpose = AMapLocationClientOption.AMapLocationPurpose.SignIn
             // 设置定位间隔,单位毫秒,默认为2000ms
             interval = 1000
-            // true表示允许外界在定位SDK通过GPS定位时模拟位置，false表示不允许模拟GPS位置
+            // true 表示允许外界在定位 SDK 通过 GPS 定位时模拟位置，false 表示不允许模拟 GPS 位置(签到打卡场景，这个开关打开是允许模拟位置注入，风控上很容易出问题)
             isMockEnable = true
             // 设置是否返回方向角(取值范围：【0，360】，其中0度表示正北方向，90度表示正东，180度表示正南，270度表示正西)
             isSensorEnable = true
-            // 启动定位时SDK会返回最近3s内精度最高的一次定位结果（+）
-            // 如果设置其为true，setOnceLocation(boolean b)接口也会被设置为true，反之不会，默认为false。
+            // 启动定位时SDK会返回最近3s内精度最高的一次定位结果（+）如果设置其为true，setOnceLocation(boolean b)接口也会被设置为true，反之不会，默认为false
             isOnceLocationLatest = true
             // 请求超时时间，单位是毫秒，默认30000毫秒，建议超时时间不要低于8000毫秒
             httpTimeOut = retryDelay
@@ -90,12 +92,14 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
 
     override fun onLocationChanged(aMapLocation: AMapLocation?) {
         if (aMapLocation != null && aMapLocation.errorCode == AMapLocation.LOCATION_SUCCESS) {
+//            // 风控，识别虚拟定位
+//            val isMock = aMapLocation.isMock
             aMapLatLng.set(LatLng(aMapLocation.latitude, aMapLocation.longitude).toJson().orEmpty())
             // 部分地区可能地址取到为空，直接赋值一个未获取地址的默认显示文案
             if (aMapLocation.address.isNullOrEmpty()) aMapLocation.address = string(R.string.mapLocationEmpty)
             listener?.onLocationChanged(aMapLocation, true)
         } else {
-            aMapLatLng.set(AMAP_JSON)
+            aMapLatLng.get().toObj(LatLng::class.java) ?: aMapLatLng.set(AMAP_JSON)
             listener?.onLocationChanged(null, false)
         }
         stop()
@@ -111,7 +115,8 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
             return
         }
         isLocating = true
-        activity.schedule({
+        locateTimeoutJob?.cancel()
+        locateTimeoutJob = activity.schedule({
             isLocating = false
         }, retryDelay)
         try {
@@ -120,6 +125,7 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
             e.printStackTrace()
             listener?.onLocationChanged(null, false)
             isLocating = false
+            locateTimeoutJob?.cancel()
         }
     }
 
@@ -133,6 +139,8 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
         locationClient?.stopLocation()
         // 清空消息
         isLocating = false
+        // 清空事务
+        locateTimeoutJob?.cancel()
     }
 
     /**
