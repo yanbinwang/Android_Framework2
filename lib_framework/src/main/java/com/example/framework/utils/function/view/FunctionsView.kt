@@ -941,12 +941,23 @@ fun ViewGroup?.actionCancel() {
 }
 
 /**
- * 遍历父布局的child，批量隐藏或显示
+ * 遍历父布局的 child，批量隐藏或显示
  */
 fun ViewGroup?.foreachChild(loop: (View) -> Unit) {
     if (this == null) return
     for (i in 0 until childCount) {
         loop(getChildAt(i))
+    }
+}
+
+/**
+ * 安全移除子View，仅当 child 不为空、且当前 ViewGroup 就是它的父容器时才移除
+ */
+fun ViewGroup?.removeChildIfExist(child: View?) {
+    if (this == null) return
+    child ?: return
+    if (child.parent === this) {
+        removeView(child)
     }
 }
 
