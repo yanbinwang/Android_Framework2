@@ -10,13 +10,11 @@ import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import androidx.core.animation.doOnEnd
-import com.example.framework.utils.function.view.appear
-import com.example.framework.utils.function.view.fade
 import kotlin.math.abs
 
 /**
  * 可拖动浮标 View
- *  <com.example.mvvm.widget.DraggableFloatView
+ *  <com.example.mvvm.widget.FloatDragLayout
  *      android:id="@+id/floatView"
  *      android:layout_width="wrap_content"
  *      android:layout_height="wrap_content"
@@ -27,7 +25,7 @@ import kotlin.math.abs
  *          android:layout_width="60dp"
  *          android:layout_height="60dp"
  *          android:src="@drawable/ic_float"/>
- *  </com.example.mvvm.widget.DraggableFloatView>
+ *  </com.example.mvvm.widget.FloatDragLayout>
  *
  * 使用示例:
  *  binding.floatView.onFloatClick = {
@@ -37,7 +35,7 @@ import kotlin.math.abs
  *  binding.floatView.isDragEnable = false
  */
 @SuppressLint("ClickableViewAccessibility")
-class DraggableFloatView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) : FrameLayout(context, attrs, defStyleAttr) {
+class FloatDragLayout @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) : FrameLayout(context, attrs, defStyleAttr) {
     private var lastRawX = 0
     private var lastRawY = 0
     private var startTransX = 0f
@@ -55,6 +53,12 @@ class DraggableFloatView @JvmOverloads constructor(context: Context, attrs: Attr
 
     companion object {
         private const val DEFAULT_ADSORB_THRESHOLD_PX = 80f
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        currentAdsorbAnim?.cancel()
+        currentAdsorbAnim = null
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -122,19 +126,29 @@ class DraggableFloatView @JvmOverloads constructor(context: Context, attrs: Attr
         val parentWidth = parentView.width.toFloat()
         if (parentWidth <= 0f) return
         val w = width.toFloat()
-        // 当前视觉右边 = left + translationX + w
-        val visualRight = left + translationX + w
+        // 当前视觉左坐标 = left + translationX
+        val visualLeft = left + translationX
+        // 当前视觉右坐标 = left + translationX + w
+        val visualRight = visualLeft + w
         val gapToRight = parentWidth - visualRight
-        // 只有在容器内、距离右边缘小于阈值才吸附
-        if (gapToRight !in 0f..DEFAULT_ADSORB_THRESHOLD_PX) {
-            return
+        val targetTransX = when {
+            // 靠近左边：距离左边界小于阈值 → 贴左
+            visualLeft in 0f..DEFAULT_ADSORB_THRESHOLD_PX -> {
+                // 贴左目标：visualLeft = 0 → left + transX = 0
+                -left.toFloat()
+            }
+            // 靠近右边：距离右边界小于阈值 → 贴右（原有逻辑）
+            gapToRight in 0f..DEFAULT_ADSORB_THRESHOLD_PX -> {
+                parentWidth - w - left.toFloat()
+            }
+            // 中间区域，不吸附，直接返回
+            else -> {
+                return
+            }
         }
-        // 目标：贴到最右边
-        val targetTransX = parentWidth - w - left.toFloat()
         val anim = ValueAnimator.ofFloat(translationX, targetTransX)
         anim.duration = 220
         anim.interpolator = interpolator
-        anim.removeAllListeners()
         anim.addUpdateListener {
             translationX = it.animatedValue as Float
         }
@@ -149,12 +163,9 @@ class DraggableFloatView @JvmOverloads constructor(context: Context, attrs: Attr
      * 复位到 View 初始布局位置（XML 摆放的原始位置）
      */
     fun backToOrigin() {
-        fade(300) {
-            currentAdsorbAnim?.cancel()
-            translationX = baseTransX
-            translationY = baseTransY
-            appear(300)
-        }
+        currentAdsorbAnim?.cancel()
+        translationX = baseTransX
+        translationY = baseTransY
     }
 
 }
