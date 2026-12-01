@@ -951,6 +951,17 @@ fun ViewGroup?.foreachChild(loop: (View) -> Unit) {
 }
 
 /**
+ * 不存在才添加，避免同一个View重复add抛异常
+ */
+fun ViewGroup?.addChildIfNotExist(child: View?) {
+    if (this == null) return
+    child ?: return
+    if (child.parent == null) {
+        addView(child)
+    }
+}
+
+/**
  * 安全移除子View，仅当 child 不为空、且当前 ViewGroup 就是它的父容器时才移除
  */
 fun ViewGroup?.removeChildIfExist(child: View?) {
