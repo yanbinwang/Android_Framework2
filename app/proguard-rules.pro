@@ -401,8 +401,9 @@
 # 定位
 -keep class com.amap.api.location.**{*;}
 -keep class com.amap.api.fence.**{*;}
+-keep class com.loc.**{*;}
 -keep class com.autonavi.aps.amapapi.model.**{*;}
-# 搜索u
+# 搜索
 -keep class com.amap.api.services.**{*;}
 # 2D地图
 -keep class com.amap.api.maps2d.**{*;}
@@ -410,6 +411,12 @@
 # 导航
 -keep class com.amap.api.navi.**{*;}
 -keep class com.autonavi.**{*;}
+# 基础采集开关 AMapUtilCoreApi
+-keep class com.amap.apis.utils.core.api.** { *; }
+# R8严格模式放行，不使用GNSS软定位、APS协议
+-dontwarn com.amap.ams.gnss.GnssSoftLocator
+-dontwarn net.jafama.FastMath
+-dontwarn com.autonavi.aps.protocol.**
 # ---------------------------- 支付宝混淆 ----------------------------
 #-libraryjars  libs/alipaySdk-20170725.jar
 -keep class com.alipay.android.app.IAlixPay{*;}
