@@ -37,9 +37,9 @@ class TimerBuilder(private val observer: LifecycleOwner) {
         /**
          * @delayMillis：延时时间（单位：毫秒）
          */
-        inline fun LifecycleCoroutineScope?.schedule(crossinline run: () -> Unit, delayMillis: Long = 1000L) {
-            this ?: return
-            launch {
+        inline fun LifecycleCoroutineScope?.schedule(crossinline run: () -> Unit, delayMillis: Long = 1000L): Job? {
+            this ?: return null
+            return launch {
                 delay(delayMillis)
                 withContext(Main.immediate) {
                     run()
