@@ -121,7 +121,7 @@ class MapHelper(private val activity: FragmentActivity, registrar: ActivityResul
             if (initLoaded) {
                 // 先移动到默认点再检测权限定位
                 aMap.moveToLatLng(mapLatLng)
-                location()
+                startLocation()
             }
         }
     }
@@ -129,16 +129,16 @@ class MapHelper(private val activity: FragmentActivity, registrar: ActivityResul
     /**
      * 地图定位
      */
-    fun location() {
+    fun startLocation() {
         if (activity.checkSelfLocation()) {
-            location.start()
+            location.startLocation()
         }
     }
 
     /**
      * 存储-保存地图当前的状态（对应页面调取）
      */
-    fun saveInstanceState(outState: Bundle) {
+    fun onSaveInstanceState(outState: Bundle) {
         mapView?.onSaveInstanceState(outState)
     }
 
