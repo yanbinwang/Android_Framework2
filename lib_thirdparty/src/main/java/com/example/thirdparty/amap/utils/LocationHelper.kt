@@ -53,7 +53,11 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
     init {
         activity.lifecycle.addObserver(this)
         // 初始化定位
-        locationClient = AMapLocationClient(activity)
+        try {
+            locationClient = AMapLocationClient(activity)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
         // 设置定位监听
         locationClient?.setLocationListener(this)
         // 初始化定位参数

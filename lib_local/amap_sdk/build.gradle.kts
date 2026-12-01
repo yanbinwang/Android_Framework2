@@ -48,5 +48,5 @@ dependencies {
     // 框架库
     implementation(project(":lib_framework"))
     // 高德地图
-    api(files("libs/AMap3DMap_11.1.200_AMapSearch_9.7.4_AMapLocation_11.1.200_20260430.jar"))
+    api(files("libs/AMap3DMap_11.3.300_11.3.300.173_AMapSearch_9.8.1_AMapLocation_11.3.300_20261120.jar"))
 }

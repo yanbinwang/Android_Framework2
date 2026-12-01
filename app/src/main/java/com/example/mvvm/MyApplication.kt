@@ -3,6 +3,7 @@ package com.example.mvvm
 import android.content.Context
 import android.os.Build
 import com.amap.api.services.core.ServiceSettings
+import com.amap.apis.utils.core.api.AMapUtilCoreApi
 import com.example.common.BaseApplication
 import com.example.common.utils.builder.buildCrashContent
 import com.example.common.utils.builder.writeCrashReport
@@ -142,6 +143,8 @@ class MyApplication : BaseApplication() {
         // 高德地图隐私政策合规
         ServiceSettings.updatePrivacyShow(applicationContext, true, true)
         ServiceSettings.updatePrivacyAgree(applicationContext, true)
+        // 基础库设置是否允许采集个人及设备信息
+        AMapUtilCoreApi.setCollectInfoEnable(true)
     }
 
     /**
