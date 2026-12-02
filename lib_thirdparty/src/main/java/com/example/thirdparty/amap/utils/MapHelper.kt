@@ -133,11 +133,7 @@ class MapHelper(private val activity: FragmentActivity, registrar: ActivityResul
         location.setOnLocationListener(object : LocationHelper.OnLocationListener {
             override fun onLocationChanged(location: AMapLocation?, flag: Boolean) {
                 aMapLocation = location
-                if (flag) {
-                    aMap.moveToLatLng(latLng)
-                } else {
-                    aMap.moveToLatLng(mapLatLng)
-                }
+                aMap.moveToLatLng(if (flag) latLng else mapLatLng)
             }
 
             override fun onGpsSetting(flag: Boolean) {

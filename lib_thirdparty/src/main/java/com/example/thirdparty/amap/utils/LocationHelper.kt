@@ -99,8 +99,8 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
         }
         // 设置定位参数
         locationClient?.setLocationOption(aMapLocationClientOption)
-        // 启动后台定位，第一个参数为通知栏 ID，建议整个 APP 使用一个
-        locationClient?.enableBackgroundLocation(NOTIFY_ID_LOCATION, activity.builder(title = APPLICATION_NAME, text = string(R.string.mapLocationLoading)).build())
+//        // 启动后台定位，第一个参数为通知栏 ID，建议整个 APP 使用一个
+//        locationClient?.enableBackgroundLocation(NOTIFY_ID_LOCATION, activity.builder(title = APPLICATION_NAME, text = string(R.string.mapLocationLoading)).build())
     }
 
     override fun onLocationChanged(aMapLocation: AMapLocation?) {
@@ -134,6 +134,8 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
             isLocating = false
         }, AMAP_RETRY_DELAY)
         try {
+            // 每次启动定位前重新开启后台定位通知
+            locationClient?.enableBackgroundLocation(NOTIFY_ID_LOCATION, activity.builder(title = APPLICATION_NAME, text = string(R.string.mapLocationLoading)).build())
             locationClient?.startLocation()
         } catch (e: Exception) {
             e.printStackTrace()
@@ -147,9 +149,9 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
      * 停止定位，在页面 OnDestroy 调用
      */
     fun stopLocation() {
-        // 关闭后台定位，参数为true时会移除通知栏，为false时不会移除通知栏，但是可以手动移除
+        // 关闭后台定位，参数为 true 时会移除通知栏，为 false 时不会移除通知栏，但是可以手动移除
         locationClient?.disableBackgroundLocation(true)
-        // 结束定位(高德的isStart取到的不是实时的值,直接调取开始或停止内部api会做判断)
+        // 结束定位(高德的 isStart 取到的不是实时的值,直接调取开始或停止内部 api 会做判断)
         locationClient?.stopLocation()
         // 清空消息
         isLocating = false
@@ -211,7 +213,9 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
      */
     override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
         when (event) {
-            Lifecycle.Event.ON_PAUSE -> stopLocation()
+            Lifecycle.Event.ON_PAUSE -> {
+                stopLocation()
+            }
             Lifecycle.Event.ON_DESTROY -> {
                 release()
                 listener = null
