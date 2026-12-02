@@ -5,6 +5,6 @@
     <string name="mapLocationLoading">正在定位…</string>
     <string name="mapLocationProcessing">正在定位,请勿频繁操作…</string>
     <string name="mapLocationEmpty">未获取到地址</string>
-    <string name="mapGps">获取地址信息失败，开启定位服务可以提高定位精确度</string>
+    <string name="mapGps">获取地址信息失败，开启定位服务并选择【高精度】模式，可大幅提高定位成功率</string>
     <string name="mapGpsGoSetting">去开启</string>
 </resources>
