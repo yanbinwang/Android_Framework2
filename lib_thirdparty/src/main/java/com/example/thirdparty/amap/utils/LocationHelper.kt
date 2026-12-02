@@ -133,7 +133,8 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
         isLocating = true
         locateTimeoutJob?.cancel()
         locateTimeoutJob = activity.schedule({
-            isLocating = false
+            stopLocation()
+            listener?.onLocationChanged(null, false)
         }, AMAP_RETRY_DELAY)
         try {
             // 每次启动定位前重新开启后台定位通知
@@ -141,9 +142,8 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
             locationClient?.startLocation()
         } catch (e: Exception) {
             e.printStackTrace()
+            stopLocation()
             listener?.onLocationChanged(null, false)
-            isLocating = false
-            locateTimeoutJob?.cancel()
         }
     }
 
