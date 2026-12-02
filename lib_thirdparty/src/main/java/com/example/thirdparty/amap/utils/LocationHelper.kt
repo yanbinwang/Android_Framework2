@@ -230,7 +230,7 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
         /**
          * 定位详细信息，是否成功
          */
-        fun onLocationChanged(aMapLocation: AMapLocation?, flag: Boolean)
+        fun onLocationChanged(location: AMapLocation?, flag: Boolean)
 
         /**
          * gps开启信息，是否开启
