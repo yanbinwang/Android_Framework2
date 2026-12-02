@@ -119,8 +119,10 @@ class LocationHelper(private val activity: FragmentActivity, registrar: Activity
     }
 
     /**
-     * 开始定位(高德的 isStart 取到的不是实时的值,直接调取开始或停止内部 api 会做判断)
-     * 必须具备定位权限,不区分安卓版本！用于打卡，签到，地图矫正
+     * 开始定位 (高德的 isStart 取到的不是实时的值,直接调取开始或停止内部 api 会做判断)
+     * 1) 必须具备定位权限，不区分安卓版本！用于打卡，签到，地图矫正
+     * 2) 高德定位属于前台服务 (startForeground) 安卓官方规定启动前台服务必须绑定 Notification 但区分一点，绑定后 Notification 是否弹出和服务正常运行是两概念，
+     *   服务只管是否绑定了 Notification 但 Notification 是否弹出则是和高版本 (安卓13+) 是否开启推送通知权限有关 ("android.permission.POST_NOTIFICATIONS")
      * @param isToast 是否在重复发起定位时弹出“正在定位”提示
      */
     fun startLocation(isToast: Boolean = true) {
