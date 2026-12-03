@@ -637,16 +637,16 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), EditTextImpl {
         }
         mBinding?.codeInput?.focusNow(this)
         mBinding?.ivArrow.click {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (isPipEnabled()) {
-                    navigation(RouterPath.ScreenActivity)
-                } else {
-                    jumpToAppInfoSetting()
-                }
-            } else {
-                "当前系统版本不支持画中画".toast()
-            }
-//            navigation(RouterPath.TouchActivity, Extra.RESULT_CODE to RESULT_FINISH)
+//            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+//                if (isPipEnabled()) {
+//                    navigation(RouterPath.ScreenActivity)
+//                } else {
+//                    jumpToAppInfoSetting()
+//                }
+//            } else {
+//                "当前系统版本不支持画中画".toast()
+//            }
+            navigation(RouterPath.TouchActivity, Extra.RESULT_CODE to RESULT_FINISH)
 //            mActivityResult.pullUpAlbum()
             val allHaveList = localUsers.syncDiffWith(serverUsers,{localItem, serverItem ->
                 localItem.id == serverItem.id
