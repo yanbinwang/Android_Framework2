@@ -26,6 +26,12 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
     private var onPositive: (() -> Unit)? = null
     private var onNegative: (() -> Unit)? = null
 
+    override fun onHostActivityDestroy() {
+        super.onHostActivityDestroy()
+        onPositive = null
+        onNegative = null
+    }
+
     /**
      * 确定样式
      */

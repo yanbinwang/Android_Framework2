@@ -88,10 +88,7 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
         }
         // 绑定宿主生命周期
         lifecycleOwner.doOnDestroy {
-            lifecycleListener = null
-            mBinding?.unbind()
-            mBinding = null
-            dismiss()
+            onHostActivityDestroy()
         }
     }
 
@@ -145,6 +142,19 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
         } catch (e: Exception) {
             e.logE()
         }
+    }
+
+    /**
+     * 宿主 Activity 销毁时回调，子类重写，在这里清空自身业务回调/监听，防止内存泄漏
+     * 触发时机：lifecycleOwner.doOnDestroy，和 mBinding 解绑同一时机
+     * 1) BaseTopSheetDialogFragment/BaseBottomSheetDialogFragment 的监听统一嵌套 WeakReference
+     * 2) BaseDialog/BasePopupWindow 的监听重写该方法清空
+     */
+    protected open fun onHostActivityDestroy() {
+        lifecycleListener = null
+        mBinding?.unbind()
+        mBinding = null
+        dismiss()
     }
 
     /**
