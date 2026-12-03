@@ -6,6 +6,7 @@ import androidx.annotation.ColorRes
 import com.example.common.R
 import com.example.common.databinding.ItemPopupSelectBinding
 import com.example.common.utils.function.orNoData
+import com.example.common.utils.i18n.i18String
 import com.example.framework.utils.function.inflate
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.click
@@ -19,13 +20,20 @@ class SelectItemHolder(parent: ViewGroup, item: Any?, index: Int, @ColorRes bgCo
     internal var onItemClick: ((item: String?, index: Int) -> Unit)? = null
 
     init {
-        when (item) {
-            is Int -> binding.tvLabel.setI18nRes(item)
-            is String -> binding.tvLabel.text = item.orNoData()
+        val txt = when (item) {
+            is Int -> {
+                binding.tvLabel.setI18nRes(item)
+                i18String(item)
+            }
+            is String -> {
+                binding.tvLabel.text = item.orNoData()
+                item
+            }
+            else -> ""
         }
         binding.tvLabel.background(bgColor)
         binding.root.click {
-            onItemClick?.invoke(binding.tvLabel.text.toString().orNoData(), index)
+            onItemClick?.invoke(txt, index)
         }
     }
 
