@@ -39,6 +39,11 @@ class SelectMenuPopup<T>(activity: FragmentActivity, var formatter: (T?) -> Stri
 
     }
 
+    override fun onHostActivityDestroy() {
+        super.onHostActivityDestroy()
+        listener = null
+    }
+
     /**
      * 假设弹出的上方的view是绘制好的
      *  mBinding?.llFilter?.doOnceAfterLayout {
