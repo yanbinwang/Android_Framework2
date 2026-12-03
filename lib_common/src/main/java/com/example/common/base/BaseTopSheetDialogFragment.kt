@@ -39,6 +39,7 @@ import com.example.common.utils.setStatusBarLightMode
 import com.example.common.widget.dialog.AppDialog
 import com.example.common.widget.dialog.LoadingDialog
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
+import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.value.currentTimeNano
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.logE
@@ -76,6 +77,9 @@ abstract class BaseTopSheetDialogFragment<VDB : ViewDataBinding> : TopSheetDialo
     override fun onAttach(context: Context) {
         super.onAttach(context)
         mContext = context
+        activity.doOnDestroy {
+            onHostActivityDestroy()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,7 +136,7 @@ abstract class BaseTopSheetDialogFragment<VDB : ViewDataBinding> : TopSheetDialo
         if (activity?.isFinishing.orFalse) return
         if (manager.findFragmentByTag(tag) != null) return
         if (manager.isDestroyed) return
-        // 防止因为意外情况连续call两次show，设置500毫秒的最低间隔
+        // 防止因为意外情况连续 call 两次 show，设置 500 毫秒的最低间隔
         if (currentTimeNano - showTime < 500) return
         showTime = currentTimeNano
         try {
@@ -152,6 +156,10 @@ abstract class BaseTopSheetDialogFragment<VDB : ViewDataBinding> : TopSheetDialo
 
     protected open fun isBindingEnabled(): Boolean {
         return true
+    }
+
+    protected open fun onHostActivityDestroy() {
+        dismiss()
     }
 
     override fun initImmersionBar(statusBarDark: Boolean, navigationBarDark: Boolean, navigationBarColor: Int) {

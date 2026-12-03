@@ -8,7 +8,6 @@ import com.example.framework.utils.function.value.safeSize
 import com.example.framework.utils.function.view.click
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.size
-import java.lang.ref.WeakReference
 
 /**
  * Created by wangyanbin
@@ -16,7 +15,7 @@ import java.lang.ref.WeakReference
  * private val occupationPopup by lazy { SelectBottomPopup<String>(this) { it }.apply { setParams(UserAuthBean.jobList) }}
  */
 class SelectLabelPopup<T>(private var list: List<T>, var formatter: (T?) -> String?) : BaseBottomSheetDialogFragment<ViewPopupSelectLabelBinding>() {
-    private var listener: WeakReference<((item: String?, index: Int) -> Unit)>? = null
+    private var listener: ((item: String?, index: Int) -> Unit)? = null
 
     companion object {
 
@@ -31,6 +30,11 @@ class SelectLabelPopup<T>(private var list: List<T>, var formatter: (T?) -> Stri
             return SelectLabelPopup(labelsRes.toList()) { "" }
         }
 
+    }
+
+    override fun onHostActivityDestroy() {
+        super.onHostActivityDestroy()
+        listener = null
     }
 
     override fun initEvent() {
@@ -49,7 +53,7 @@ class SelectLabelPopup<T>(private var list: List<T>, var formatter: (T?) -> Stri
                 val root = SelectItemHolder(this, if (t is Int) t else formatter(t), index).also {
                     it.onItemClick = { item, index ->
                         dismiss()
-                        listener?.get()?.invoke(item, index)
+                        listener?.invoke(item, index)
                     }
                 }.getRoot()
                 // 添加布局进外层父布局
@@ -82,7 +86,7 @@ class SelectLabelPopup<T>(private var list: List<T>, var formatter: (T?) -> Stri
      * 设置监听
      */
     fun setOnItemClickListener(listener: ((item: String?, index: Int) -> Unit)) {
-        this.listener = WeakReference(listener)
+        this.listener = listener
     }
 
     /**

@@ -47,6 +47,7 @@ import com.example.common.widget.dialog.AppDialog
 import com.example.common.widget.dialog.LoadingDialog
 import com.example.common.widget.textview.edittext.SpecialEditText
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
+import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.value.currentTimeNano
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.logE
@@ -102,6 +103,9 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
     override fun onAttach(context: Context) {
         super.onAttach(context)
         mContext = context
+        activity.doOnDestroy {
+            onHostActivityDestroy()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -266,6 +270,10 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
 
     protected open fun isBindingEnabled(): Boolean {
         return true
+    }
+
+    protected open fun onHostActivityDestroy() {
+        dismiss()
     }
 
     override fun initImmersionBar(statusBarDark: Boolean, navigationBarDark: Boolean, navigationBarColor: Int) {
