@@ -21,7 +21,17 @@ class ScreenViewModel : BaseViewModel() {
     fun getPageInfo() {
         launch {
             flow {
+//                // 拿到值，异常时给默认值
+//                runCatching { 1 / 0 }.getOrDefault(-1)
+//                // 异常时执行另外逻辑，返回兜底值
+//                runCatching { 1 / 0 }.recover { 0 }
+//                // 异常时抛出
+//                runCatching { 1 / 0 }.getOrThrow()
+//                // 异常返回null
+//                runCatching { 1 / 0 }.getOrNull()
+//                runCatching {}.onSuccess {}.onFailure {}
                 emit(mContext?.let { requestAffair { suspendingCalculateHeight(it, videoUrl) } })
+//                emit(runCatching { mContext?.let { requestAffair { suspendingCalculateHeight(it, videoUrl) } } }.getOrDefault(280))
             }.withHandling({
                 videoHeight.postValue(280.pt)
             }, {
