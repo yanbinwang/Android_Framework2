@@ -1,7 +1,6 @@
 package com.example.common.widget.xrecyclerview.gesture
 
 import android.animation.Animator
-import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.GestureDetector.SimpleOnGestureListener
@@ -30,21 +29,21 @@ import kotlin.math.sign
 /**
  * 为了兼容下拉刷新，上拉加载已经拖拽手势，进行自定义ItemDecorationHelper类
  * 1) 使用方法
- * // 拖拽移动和左滑删除
- * val callBack = ItemTouchCallBack(mBinding?.adapter)
- * // 要实现侧滑删除条目，把 false 改成 true 就可以了
- * callBack.setSwipeEnable(false)
- * val helper = ItemDecorationHelper(callBack)
+ *  // 拖拽移动和左滑删除
+ *  val callBack = ItemTouchCallBack(mBinding?.adapter)
+ *  // 要实现侧滑删除条目，把 false 改成 true 就可以了
+ *  callBack.setSwipeEnable(false)
+ *  val helper = ItemDecorationHelper(callBack)
  *  // 设置是否关闭刷新
- * helper.setOnMoveListener { move ->
- * if (move) {
- * mBinding?.xrvList?.refresh.disable()
- *  } else {
- * mBinding?.xrvList?.refresh.enable()
- * }
- * }
- * helper.attachToRecyclerView(mBinding?.xrvList?.recycler)
- * 2) 适配器需要继承ItemTouchHelperCallBack.OnItemTouchListener并重写
+ *  helper.setOnMoveListener { move ->
+ *    if (move) {
+ *      mBinding?.xrvList?.refresh.disable()
+ *    } else {
+ *      mBinding?.xrvList?.refresh.enable()
+ *    }
+ *  }
+ *  helper.attachToRecyclerView(mBinding?.xrvList?.recycler)
+ * 2) 适配器需要继承 ItemTouchHelperCallBack.OnItemTouchListener 并重写
  * 3) 更改完数据后可不请求服务器,而是setResult丢回列表集合后请求
  */
 class ItemDecorationHelper(private val mCallback: BaseGestureCallback) : ItemDecoration(), OnChildAttachStateChangeListener {
@@ -71,7 +70,6 @@ class ItemDecorationHelper(private val mCallback: BaseGestureCallback) : ItemDec
     private var mOnMoveListener: OnMoveListener? = null
     private var mGestureCallback: ItemGestureListener? = null
     private var mGestureDetector: GestureDetectorCompat? = null
-
     private val mTmpPosition = FloatArray(2)
     private val mPendingCleanup = ArrayList<View>()
     private val mRecoverAnimations = ArrayList<RecoverAnimation>()
@@ -912,110 +910,29 @@ class ItemDecorationHelper(private val mCallback: BaseGestureCallback) : ItemDec
     }
 
     /**
-     * 让 LayoutManager 在「拖拽 Item 即将落到目标 Item 位置时」，提前做布局相关的准备工作，
+     * 让 LayoutManager 在「拖拽 Item 即将落到目标 Item 位置时」，提前做布局相关的准备工作
      * public class CustomLinearLayoutManager extends LinearLayoutManager implements ItemTouchHelper.ViewDropHandler {
-     * public CustomLinearLayoutManager(Context context) {
-     * super(context);
-     * }
-     * // 实现布局预处理方法
-     * public void prepareForDrop(@NonNull View view, @NonNull View target, int x, int y) {
-     * // 1. view → 被拖拽的ItemView（可通过view.getTag()获取对应的ViewHolder）
-     * // 2. target → 目标ItemView（同理可获取目标ViewHolder）
-     * ItemTouchHelperCallBack.VH holder = (ItemTouchHelperCallBack.VH) view.getTag();
-     * ItemTouchHelperCallBack.VH targetHolder = (ItemTouchHelperCallBack.VH) target.getTag();
-     * // 示例1：布局预处理 → 让目标Item轻微缩放，提示即将交换位置
-     * ViewCompat.animate(target).setDuration(100).scaleX(1.05f).scaleY(1.05f).start();
-     * // 示例2：调整被拖拽Item的布局参数，让放下时更贴合
-     * ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
-     * lp.topMargin = 10;
-     * view.setLayoutParams(lp);
-     * // 注：这里只做「预处理」，不更新数据——数据更新交给适配器的onMove回调
-     * }
+     *  public CustomLinearLayoutManager(Context context) {
+     *      super(context);
+     *  }
+     *  // 实现布局预处理方法
+     *  public void prepareForDrop(@NonNull View view, @NonNull View target, int x, int y) {
+     *  // 1) view → 被拖拽的ItemView（可通过view.getTag()获取对应的ViewHolder）
+     *  // 2) target → 目标ItemView（同理可获取目标ViewHolder）
+     *  ItemTouchHelperCallBack.VH holder = (ItemTouchHelperCallBack.VH) view.getTag();
+     *  ItemTouchHelperCallBack.VH targetHolder = (ItemTouchHelperCallBack.VH) target.getTag();
+     *  // 示例1：布局预处理 → 让目标Item轻微缩放，提示即将交换位置
+     *  ViewCompat.animate(target).setDuration(100).scaleX(1.05f).scaleY(1.05f).start();
+     *  // 示例2：调整被拖拽Item的布局参数，让放下时更贴合
+     *  ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+     *  lp.topMargin = 10;
+     *  view.setLayoutParams(lp);
+     *  // 注：这里只做「预处理」，不更新数据——数据更新交给适配器的onMove回调
+     *  }
      * }
      */
     interface ViewDropHandler {
         fun prepareForDrop(view: View?, target: View?, x: Int, y: Int)
-    }
-
-    /**
-     * 动画类 (处理手势结束后 Item 的「恢复 / 滑出」动画)
-     * @mViewHolder (手势结束前，正在被操作的ViewHolder)
-     * @mAnimationType (动画类型标识)
-     * ANIMATION_TYPE_SWIPE_SUCCESS -> 滑动（Swipe）手势成功触发后的结束动画
-     * ANIMATION_TYPE_SWIPE_CANCEL -> 滑动（Swipe）手势取消后的复位动画
-     * ANIMATION_TYPE_DRAG -> 拖拽（Drag）手势结束后的复位动画
-     * @mActionState (手势结束前，当前的手势状态（拖拽/滑动/闲置）)
-     * prevActionState=ACTION_STATE_DRAG（拖拽手势）→ 无论结果如何，animationType=ANIMATION_TYPE_DRAG（拖拽复位动画）；
-     * prevActionState=ACTION_STATE_SWIPE（滑动手势）+ 手势结果 = 成功 → animationType=ANIMATION_TYPE_SWIPE_SUCCESS；
-     * prevActionState=ACTION_STATE_SWIPE（滑动手势）+ 手势结果 = 取消 → animationType=ANIMATION_TYPE_SWIPE_CANCEL。
-     * @mStartDx/mStartDy/mTargetX/mTargetY (动画从哪开始，到哪结束 单位像素（px）)
-     */
-    open class RecoverAnimation(val mViewHolder: RecyclerView.ViewHolder, val mAnimationType: Int, val mActionState: Int, private val mStartDx: Float, private val mStartDy: Float, private val mTargetX: Float, private val mTargetY: Float) : Animator.AnimatorListener {
-        var mX = 0f
-        var mY = 0f
-        var mFraction = 0f
-        var mEnded = false
-        var mOverridden = false
-        var mIsPendingCleanup = false
-        private var mValueAnimator: ValueAnimator? = null
-
-        init {
-            mValueAnimator = ValueAnimator.ofFloat(0f, 1f)
-            mValueAnimator?.addUpdateListener { animation: ValueAnimator? ->
-                setFraction(animation?.animatedFraction.orZero)
-            }
-            mValueAnimator?.setTarget(mViewHolder.itemView)
-            mValueAnimator?.addListener(this)
-            setFraction(0f)
-        }
-
-        override fun onAnimationStart(animation: Animator) {
-        }
-
-        override fun onAnimationEnd(animation: Animator) {
-            if (!mEnded) {
-                mViewHolder.setIsRecyclable(true)
-            }
-            mEnded = true
-        }
-
-        override fun onAnimationCancel(animation: Animator) {
-            setFraction(1f)
-        }
-
-        override fun onAnimationRepeat(animation: Animator) {
-        }
-
-        fun setDuration(duration: Long) {
-            mValueAnimator?.duration = duration
-        }
-
-        fun start() {
-            mViewHolder.setIsRecyclable(false)
-            mValueAnimator?.start()
-        }
-
-        fun cancel() {
-            mValueAnimator?.cancel()
-        }
-
-        fun setFraction(fraction: Float) {
-            mFraction = fraction
-        }
-
-        fun update() {
-            mX = if (mStartDx == mTargetX) {
-                mViewHolder.itemView.translationX
-            } else {
-                mStartDx + mFraction * (mTargetX - mStartDx)
-            }
-            mY = if (mStartDy == mTargetY) {
-                mViewHolder.itemView.translationY
-            } else {
-                mStartDy + mFraction * (mTargetY - mStartDy)
-            }
-        }
-
     }
 
 }

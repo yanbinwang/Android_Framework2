@@ -54,11 +54,11 @@ abstract class BaseGestureCallback {
         /**
          * 碰撞检测工具方法
          * 判断「一个触摸坐标 (x,y) 是否落在某个 View 的可视范围内」
-         * @child -> 要检测的目标 View（比如 RecyclerView 的某个 ItemView）
-         * @x -> 触摸事件的横坐标（MotionEvent.getX () 获取的原始坐标）
-         * @y -> 触摸事件的纵坐标（MotionEvent.getY () 获取的原始坐标）
-         * @left -> 目标 View 左上角的基准横坐标（不是 View.getLeft ()，而是动态计算的位置）
-         * @top -> 目标 View 左上角的基准纵坐标（同理，不是 View.getTop ()）
+         * @param child 要检测的目标 View（比如 RecyclerView 的某个 ItemView）
+         * @param x 触摸事件的横坐标（MotionEvent.getX () 获取的原始坐标）
+         * @param y 触摸事件的纵坐标（MotionEvent.getY () 获取的原始坐标）
+         * @param left 目标 View 左上角的基准横坐标（不是 View.getLeft ()，而是动态计算的位置）
+         * @param top 目标 View 左上角的基准纵坐标（同理，不是 View.getTop ()）
          */
         fun hitTest(child: View?, x: Float, y: Float, left: Float, top: Float): Boolean {
             return x >= left // 触摸点x坐标 ≥ View左上角x坐标（不超出左边界）
@@ -85,7 +85,7 @@ abstract class BaseGestureCallback {
 
         /**
          * 绝对方向转相对方向
-         * 将LEFT/RIGHT这类固定绝对方向，转换成START/END这类随布局方向（LTR/RTL）变化的相对方向，适配多语言布局（比如阿拉伯语 RTL，左滑实际是 END 方向）
+         * 将 LEFT/RIGHT 这类固定绝对方向，转换成 START/END 这类随布局方向（LTR/RTL）变化的相对方向，适配多语言布局（比如阿拉伯语 RTL，左滑实际是 END 方向）
          */
         fun convertToRelativeDirection(flags: Int, layoutDirection: Int): Int {
             var flags = flags
@@ -106,7 +106,7 @@ abstract class BaseGestureCallback {
 
         /**
          * 相对方向转绝对方向
-         * 将START/END转换成当前布局下的LEFT/RIGHT，方便在业务中判断实际的滑动方向（比如 RTL 下 START 是右，转换后可直接用 LEFT/RIGHT 判断）
+         * 将 START/END 转换成当前布局下的 LEFT/RIGHT，方便在业务中判断实际的滑动方向（比如 RTL 下 START 是右，转换后可直接用 LEFT/RIGHT 判断）
          */
         fun convertToAbsoluteDirection(flags: Int, layoutDirection: Int): Int {
             var flags = flags
@@ -142,7 +142,7 @@ abstract class BaseGestureCallback {
 
     /**
      * 获取适配布局的绝对方向标记位
-     * 先调用getMovementFlags获取子类定义的规则，再通过convertToAbsoluteDirection转换成绝对方向标记位，是后续所有手势判断的最终规则来源
+     * 先调用 getMovementFlags 获取子类定义的规则，再通过 convertToAbsoluteDirection 转换成绝对方向标记位，是后续所有手势判断的最终规则来源
      */
     fun getAbsoluteMovementFlags(recyclerView: RecyclerView?, viewHolder: RecyclerView.ViewHolder?): Int {
         val flags = getMovementFlags(recyclerView, viewHolder)
@@ -271,7 +271,7 @@ abstract class BaseGestureCallback {
     /**
      * 遍历所有恢复动画的 Item，调用update()更新动画进度，然后分别调用onChildDraw/onChildDrawOver绘制每个 Item；同时绘制当前正在被操作的选中 Item
      */
-    fun onDraw(c: Canvas, parent: RecyclerView, selected: RecyclerView.ViewHolder?, recoverAnimationList: MutableList<ItemDecorationHelper.RecoverAnimation>, actionState: Int, dX: Float, dY: Float) {
+    fun onDraw(c: Canvas, parent: RecyclerView, selected: RecyclerView.ViewHolder?, recoverAnimationList: MutableList<RecoverAnimation>, actionState: Int, dX: Float, dY: Float) {
         val recoverAnimSize = recoverAnimationList.size
         for (i in 0..<recoverAnimSize) {
             val anim = recoverAnimationList[i]
@@ -321,7 +321,7 @@ abstract class BaseGestureCallback {
         return max
     }
 
-    fun onDrawOver(c: Canvas, parent: RecyclerView, selected: RecyclerView.ViewHolder?, recoverAnimationList: MutableList<ItemDecorationHelper.RecoverAnimation>, actionState: Int, dX: Float, dY: Float) {
+    fun onDrawOver(c: Canvas, parent: RecyclerView, selected: RecyclerView.ViewHolder?, recoverAnimationList: MutableList<RecoverAnimation>, actionState: Int, dX: Float, dY: Float) {
         val recoverAnimSize = recoverAnimationList.size
         for (i in 0..<recoverAnimSize) {
             val anim = recoverAnimationList[i]
@@ -388,6 +388,7 @@ abstract class BaseGestureCallback {
     }
     // </editor-fold>
 
+    // <editor-fold defaultstate="collapsed" desc="子类可重写赋值 / 获取 / 状态判断方法">
     /**
      * 设置 Item 的碰撞检测边距
      * 默认返回 0，即 Item 的原始边界为碰撞检测区域
@@ -411,11 +412,11 @@ abstract class BaseGestureCallback {
      * 手势的距离阈值 (侧滑的距离阈值/拖拽的距离阈值)
      */
     open fun getSwipeThreshold(viewHolder: RecyclerView.ViewHolder?): Float {
-        return .5f
+        return 0.5f
     }
 
     open fun getMoveThreshold(viewHolder: RecyclerView.ViewHolder?): Float {
-        return .5f
+        return 0.5f
     }
 
     /**
@@ -438,7 +439,9 @@ abstract class BaseGestureCallback {
     open fun isItemViewSwipeEnabled(): Boolean {
         return true
     }
+    // </editor-fold>
 
+    // <editor-fold defaultstate="collapsed" desc="子类必须重写的方向 / 移动方法">
     /**
      * 定义方向规则
      */
@@ -453,5 +456,6 @@ abstract class BaseGestureCallback {
      * 侧滑业务逻辑
      */
     abstract fun onSwiped(viewHolder: RecyclerView.ViewHolder?, direction: Int)
+    // </editor-fold>
 
 }
