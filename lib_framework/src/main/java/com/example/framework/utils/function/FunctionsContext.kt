@@ -703,7 +703,7 @@ fun FragmentActivity?.doOnReceiver(receiver: BroadcastReceiver, intentFilter: In
 }
 
 /**
- * 可在协程类里传入AppComActivity，然后init{}方法里调取，销毁内部的job
+ * 可在协程类里传入 AppComActivity，然后 init{} 方法里调取，销毁内部的 Job
  */
 inline fun Lifecycle?.doOnDestroy(crossinline func: () -> Unit) {
     this ?: return

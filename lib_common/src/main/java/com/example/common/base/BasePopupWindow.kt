@@ -232,19 +232,6 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
 
     // <editor-fold defaultstate="collapsed" desc="重写方法">
     /**
-     * 宿主 Activity 销毁时回调，子类重写，在这里清空自身业务回调/监听，防止内存泄漏
-     * 触发时机：lifecycleOwner.doOnDestroy，和 mBinding 解绑同一时机
-     * 1) BaseTopSheetDialogFragment/BaseBottomSheetDialogFragment 的监听统一嵌套 WeakReference
-     * 2) BaseDialog/BasePopupWindow 的监听重写该方法清空
-     */
-    protected open fun onHostActivityDestroy() {
-        lifecycleListener = null
-        mBinding?.unbind()
-        mBinding = null
-        dismiss()
-    }
-
-    /**
      * 基于锚点 View 显示，强依赖 View 的上下文
      */
     override fun showAsDropDown(anchor: View?) {
@@ -318,6 +305,19 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
             e.logE()
             restoreHostState()
         }
+    }
+
+    /**
+     * 宿主 Activity 销毁时回调，子类重写，在这里清空自身业务回调/监听，防止内存泄漏
+     * 触发时机：lifecycleOwner.doOnDestroy，和 mBinding 解绑同一时机
+     * 1) BaseTopSheetDialogFragment/BaseBottomSheetDialogFragment 的监听统一嵌套 WeakReference
+     * 2) BaseDialog/BasePopupWindow 的监听重写该方法清空
+     */
+    protected open fun onHostActivityDestroy() {
+        lifecycleListener = null
+        mBinding?.unbind()
+        mBinding = null
+        dismiss()
     }
 
     /**
