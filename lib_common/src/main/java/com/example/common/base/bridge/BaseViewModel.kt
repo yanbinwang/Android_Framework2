@@ -39,8 +39,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import java.lang.ref.WeakReference
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
@@ -366,11 +371,46 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
 
 }
 
+/**
+ * ViewModel 协程启动扩展，基于 [viewModelScope.launch]
+ * 页面销毁时 viewModelScope 会自动取消，避免内存泄漏
+ * @param context 额外协程上下文，默认 [EmptyCoroutineContext]
+ * @param start 协程启动模式，默认 [CoroutineStart.DEFAULT]
+ * @param block 协程执行体
+ */
 fun ViewModel.launch(
     context: CoroutineContext = EmptyCoroutineContext,
     start: CoroutineStart = CoroutineStart.DEFAULT,
     block: suspend CoroutineScope.() -> Unit
 ) = viewModelScope.launch(context, start, block)
+
+/**
+ * 包装一块在 coroutineScope 中执行的并行任务，返回单值 Flow
+ * 作用等价于：
+ * flow {
+ *     coroutineScope {
+ *         // 一堆 async、awaitAll 并行请求
+ *     }
+ * }
+ * 规则：scope 内任意子协程（async）抛出异常 → 整体取消、Flow 抛出异常
+ */
+fun <T> flowOfCoroutine(
+    block: suspend CoroutineScope.() -> T
+): Flow<T> = flow {
+    val result = coroutineScope(block)
+    emit(result)
+}
+
+/**
+ * 并行任务包装 Flow，使用 supervisorScope 策略，内部多个 async 并行，子协程异常互不扩散
+ * 注意：如果 block 本身直接抛出异常，Flow 依然会抛出异常。
+ */
+fun <T> flowOfSupervisor(
+    block: suspend CoroutineScope.() -> T
+): Flow<T> = flow {
+    val result = supervisorScope(block)
+    emit(result)
+}
 
 ///**
 // * 1) launch：用来启动根任务，在 ViewModel 成员函数直接调用，开启一条任务流，用 viewModelScope 是合理的
