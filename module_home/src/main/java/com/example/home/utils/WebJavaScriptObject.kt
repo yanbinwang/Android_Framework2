@@ -17,7 +17,7 @@ import java.lang.ref.WeakReference
  */
 class WebJavaScriptObject(private val webImpl: WeakReference<WebImpl>) {
     private var webJob: Job? = null
-    private val activity by lazy { webImpl.get()?.getActivity() }
+    private val activity get() = webImpl.get()?.getActivity()
     private val scope get() = activity?.lifecycleScope
 
     init {
