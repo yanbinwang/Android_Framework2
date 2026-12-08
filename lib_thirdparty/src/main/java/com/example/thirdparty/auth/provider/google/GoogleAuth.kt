@@ -34,7 +34,7 @@ import kotlin.coroutines.cancellation.CancellationException
 ///**
 // * google三方登录
 // */
-//class GoogleAuthUtil(private val activity: FragmentActivity) {
+//class GoogleAuth(private val activity: FragmentActivity) {
 //    private var onActivityResultListener: ((result: ActivityResult) -> Unit)? = null
 //    private val activityResult = activity.registerResult { onActivityResultListener?.invoke(it) }
 //    private val mGoogleSignInClient by lazy {
@@ -130,7 +130,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * https://developer.android.google.cn/identity/sign-in/credential-manager-siwg?hl=zh-cn
  * https://blog.csdn.net/zll18201518375/article/details/138577963
  */
-class GoogleAuthUtil(private val activity: FragmentActivity) {
+class GoogleAuth(private val activity: FragmentActivity) {
     private var signInJob: Job? = null
     private var signOutJob: Job? = null
     private val credentialManager by lazy { CredentialManager.create(activity) }

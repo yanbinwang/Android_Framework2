@@ -46,6 +46,8 @@ dependencies {
     api(project(":lib_common"))
     // 多媒体库 (推送多媒体需要)
     implementation("androidx.media:media:1.7.0")
+    // 谷歌支付
+    api("com.android.billingclient:billing-ktx:9.1.0")
 //    // 谷歌三方登錄 -> 淘汰
 //    implementation("com.google.android.gms:play-services-auth:21.3.0")
     // 谷歌三方登錄 (Credential Manager)
