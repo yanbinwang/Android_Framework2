@@ -14,6 +14,17 @@ android {
         version = release(libs.versions.compileSdkVersion.get().toInt())
     }
 
+    sourceSets {
+        getByName("main") {
+            res {
+                srcDirs(
+                    "src/main/res",
+                    "src/main/res-pay"
+                )
+            }
+        }
+    }
+
     defaultConfig {
         minSdk = libs.versions.minSdkVersion.get().toInt()
         testInstrumentationRunner = libs.versions.testInstrumentationRunner.get()

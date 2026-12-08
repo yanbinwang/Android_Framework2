@@ -19,6 +19,15 @@ object EventCode {
     val EVENT_USER_LOGIN_OUT = Code<Any>()
 
     // 用户个人信息刷新
-    val EVENT_USER_INFO_REFRESH = Code<UserInfoBean?>()
+    val EVENT_USER_INFO_REFRESH = Code<UserInfoBean>()
+
+    // 支付成功
+    val EVENT_PAY_SUCCESS = Code<Any>()
+
+    // 支付取消
+    val EVENT_PAY_CANCEL = Code<Any>()
+
+    // 支付失败
+    val EVENT_PAY_FAILURE = Code<Any>()
 
 }

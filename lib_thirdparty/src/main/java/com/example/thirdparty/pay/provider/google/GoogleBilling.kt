@@ -1,6 +1,6 @@
 package com.example.thirdparty.pay.provider.google
 
-import android.app.Activity
+import androidx.fragment.app.FragmentActivity
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
@@ -16,6 +16,8 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.queryProductDetails
 import com.example.common.BaseApplication
+import com.example.thirdparty.pay.provider.google.bean.ConnectState
+import com.example.thirdparty.pay.provider.google.bean.PurchaseResultBean
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,7 +26,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 /**
- * 谷歌订单支付
+ * 谷歌订单
  * https://developer.android.google.cn/google/play/billing/getting-ready?hl=zh-cn&authuser=0
  * https://developer.android.google.cn/google/play/billing/integrate?hl=zh-cn&authuser=0#kotlin_2
  *
@@ -39,81 +41,12 @@ import kotlin.coroutines.resume
  *       正常成功：传给后端校验、发奖励；成功后再 consume / acknowledge
  *     (3) 其他错误：提示失败
  * 4) 补偿兜底：App 启动、进入充值模块时，跑一次 queryPurchasesAsync，把漏掉的订单补处理
- *
- * // 第一步：先拉同类型本地购买记录及是否包含当前详情页商品
- * val (br, purchaseList) = GoogleBilling.instance.queryPurchases(productType)
- * var hasCandidatePurchase = false
- * // 本次查询购买记录成功
- * if (br.responseCode == BillingClient.BillingResponseCode.OK) {
- *     if (purchase.products.contains(targetProductId)) {
- *          hasCandidatePurchase = true
- *     }
- *     for (purchase in purchaseList) {
- *        handlePurchase(purchase)
- *     }
- * }
- * // 第二步：照常拉商品详情展示
- * if(!hasCandidatePurchase) {
- *   val productDetailResult = runCatching {
- *      GoogleBilling.instance.queryProductDetails(targetProductId, productType)
- *   }
- *   // 填充 productDetails、处理商品展示、价格等
- * }
- *
- * /**
- *  * 详情页 onResume 调用：按商品类型查购买记录，补单 + 顺带判断 UI
- *  * @param targetProductId 当前详情页商品 id
- *  * @param productType GoogleBilling.ProductType INAPP / SUBS
- *  */
- * fun loadPurchaseForDetail(targetProductId: String, productType: String) {
- *   viewModelScope.launch {
- *     runCatching {
- *      val (billingResult, purchaseList) = GoogleBilling.instance.queryPurchases(productType)
- *      if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
- *        return@launch
- *      }
- *      for (purchase in purchaseList) {
- *        handlePurchase(purchase)
- *        val match = purchase.products.contains(targetProductId)
- *        if (match) {
- *          // 不要在这里直接标记已拥有，等 handlePurchase 后端返回有效后再更新 UI
- *        }
- *      }
- *    }.onFailure {
- *      // 日志
- *    }
- *  }
- * }
- *     /**
- *      * 监听 purchaseFlow（回调分支，支付成功后进来）
- *      * 在 Fragment/Activity 里 collect 调用
- *      */
- * fun collectPurchaseFlow() {
- *   viewModelScope.launch {
- *     GoogleBilling.instance.purchaseFlow.collect { result ->
- *       val code = result.billingResult.responseCode
- *       when (code) {
- *         BillingClient.BillingResponseCode.OK -> {
- *           result.purchases?.forEach { purchase ->
- *             handlePurchase(purchase)
- *           }
- *         }
- *         BillingClient.BillingResponseCode.USER_CANCELED -> {
- *           // 通知页面：用户取消
- *         }
- *       else -> {
- *         // 其他失败提示
- *        }
- *      }
- *    }
- *  }
- * }
  */
 class GoogleBilling private constructor() {
     private val context = BaseApplication.instance.applicationContext
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         // 统一分发购买结果，用 Flow 或者回调转发给业务页
-        _purchaseFlow.tryEmit(PurchaseResult(billingResult, purchases))
+        _purchaseFlow.tryEmit(PurchaseResultBean(billingResult, purchases))
     }
     private val billingClient = BillingClient.newBuilder(context)
         .setListener(purchasesUpdatedListener)
@@ -136,16 +69,8 @@ class GoogleBilling private constructor() {
         .build()
     private var connectState = ConnectState.IDLE
     // 分发购买结果
-    private val _purchaseFlow = MutableSharedFlow<PurchaseResult>()
-    val purchaseFlow: SharedFlow<PurchaseResult> = _purchaseFlow
-    // 连接状态
-    enum class ConnectState { IDLE, CONNECTING, CONNECTED, DISCONNECTED }
-
-    // 购买结果包装，用于 flow 分发
-    data class PurchaseResult(
-        val billingResult: BillingResult,
-        val purchases: List<Purchase>?
-    )
+    private val _purchaseFlow = MutableSharedFlow<PurchaseResultBean>()
+    val purchaseFlow: SharedFlow<PurchaseResultBean> = _purchaseFlow
 
     companion object {
         val instance by lazy { GoogleBilling() }
@@ -281,95 +206,21 @@ class GoogleBilling private constructor() {
         }
     }
 
-//    data class PurchaseVerifyResult(
-//        val valid: Boolean,
-//        val alreadyHandled: Boolean, // 已经发过奖励，跳过
-//        val kind: ProductKind,
-//        val isNewSubscription: Boolean // 订阅是否首次购买
-//    )
-//
-//    enum class ProductKind {
-//        CONSUMABLE, NON_CONSUMABLE, SUBSCRIPTION // 消耗品 / 非消耗品 / 订阅
-//    }
-//    // 通过服务器校验这个商品的状态
-//    suspend fun handlePurchase(purchase: Purchase,targetProductId:String){
-//        // PURCHASED：已经扣款成功，正常购买完成
-//        // PENDING：待支付（比如线下付款、余额充值、等待用户确认付款，钱还没扣下来）
-//        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) {
-//            if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
-//                // 简单提示：待确认订单，等后续
-//                "存在待确认订单，请稍后".toast()
-//            }
-//            return
-//        }
-//        // 发给后端校验 + 幂等
-//        val verifyResult = payApi.verifyGooglePurchase(
-//            purchaseToken = purchase.purchaseToken,
-//            productIds = purchase.products
-//        )
-//        if (!verifyResult.valid || verifyResult.alreadyHandled) return
-//        // 后端已经发完奖励，再做收尾（客户端兜底模式）
-//        when (verifyResult.kind) {
-//            ProductKind.CONSUMABLE -> {
-//                val br = consumePurchase(purchase.purchaseToken)
-//                // 这里可以判断 br.responseCode，记录日志/重试
-//            }
-//            ProductKind.NON_CONSUMABLE -> {
-//                if (!purchase.isAcknowledged) {
-//                    acknowledgePurchase(purchase.purchaseToken)
-//                }
-//            }
-//            ProductKind.SUBSCRIPTION -> {
-//                // 订阅续费不需要 acknowledge；只有新购且未确认才确认
-//                if (verifyResult.isNewSubscription && !purchase.isAcknowledged) {
-//                    acknowledgePurchase(purchase.purchaseToken)
-//                }
-//            }
-//        }
-//    }
-
     /**
      * 拉起购买
      * @param activity 前台 Activity
      * @param productDetails 前面查到的商品
      * @param offerToken 一次性商品 / 订阅对应的 offerToken
      * @return launchBillingFlow 的同步返回（仅代表弹窗是否成功唤起）
-     *
-     * viewModelScope.launch {
-     *     GoogleBilling.instance.purchaseFlow.collect { result ->
-     *         val code = result.billingResult.responseCode
-     *         when (code) {
-     *             BillingResponseCode.OK -> {
-     *                 result.purchases?.forEach { purchase ->
-     *                     // 1) 传给后端校验 purchase.purchaseToken
-     *                     // 2) 校验成功后：消耗 / acknowledge
-     *                 }
-     *             }
-     *             BillingResponseCode.USER_CANCELED -> {
-     *                 // 用户取消
-     *             }
-     *             else -> {
-     *                 // 其他错误
-     *             }
-     *         }
-     *     }
-     * }
-     * // 用户点击购买，主线程执行
-     * val pd: ProductDetails = ...
-     * val token: String = ...
-     * val launchResult = GoogleBilling.instance.launchBillingFlow(activity, pd, token)
-     * if (launchResult.responseCode != BillingResponseCode.OK) {
-     *     // 拉起弹窗失败，直接提示
-     * }
      * // 拿 offerToken 的参考
-     * // INAPP
+     * // INAPP 一次性商品
      * val oneTimeOffer = pd.oneTimePurchaseOfferDetails
      * val offerToken = oneTimeOffer?.offerToken
-     * // SUBS
+     * // SUBS 订阅商品 (具有多个优惠方案，遍历)
      * val subsOffers = pd.subscriptionOfferDetails.orEmpty()
      * val offerToken = subsOffers.firstOrNull()?.offerToken
      */
-    fun launchBillingFlow(activity: Activity, productDetails: ProductDetails, offerToken: String): BillingResult? {
+    fun launchBillingFlow(activity: FragmentActivity, productDetails: ProductDetails, offerToken: String): BillingResult? {
         if (!isReady()) return null
         val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(productDetails)
