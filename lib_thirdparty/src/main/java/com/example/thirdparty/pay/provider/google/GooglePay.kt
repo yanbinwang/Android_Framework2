@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.example.common.event.EventCode.EVENT_PAY_CANCEL
@@ -30,40 +31,43 @@ import kotlinx.coroutines.launch
  * 谷歌支付
  */
 class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver {
-    private var targetPayProductId: String? = null
     private var payJob: Job? = null
     private var resultJob: Job? = null
+    private var targetPayIds = ArrayList<String>()
 
     init {
         activity.lifecycle.addObserver(this)
         resultJob = activity.lifecycleScope.launch(Main.immediate) {
-            GoogleBilling.instance.purchaseFlow.collect { result ->
-                when (result.billingResult.responseCode) {
+            GoogleBilling.instance.purchaseFlow.collect { (result, purchases) ->
+                when (result.responseCode) {
                     /**
                      * 谷歌购买流程回调正常返回
                      * 1) 传给后端校验 purchase.purchaseToken
                      * 2) 校验成功后：消耗 / acknowledge
                      */
                     BillingClient.BillingResponseCode.OK -> {
-                        payJob?.cancel()
-                        payJob = flow {
-                            emit(result.purchases?.forEach { purchase ->
-                                // 走同一套校验、发奖、ack / consume 逻辑
-                                val matchThisPay = purchase.products.contains(targetPayProductId)
-                                handlePurchase(purchase, matchThisPay)
-                            })
-                        }.withHandling(end = {
-                            targetPayProductId = null
-                        }).launchIn(activity.lifecycleScope)
+                        if (purchases.isNullOrEmpty()) {
+                            handlePayResult(R.string.payFailure, 2)
+                        } else {
+                            payJob?.cancel()
+                            payJob = flow {
+                                emit(purchases.forEach { purchase ->
+                                    val shouldTrigger = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
+                                    handlePurchase(purchase, shouldTrigger)
+                                })
+                            }.withHandling(end = {
+                                targetPayIds.clear()
+                            }).launchIn(activity.lifecycleScope)
+                        }
                     }
                     // 用户取消
                     BillingClient.BillingResponseCode.USER_CANCELED -> {
-                        targetPayProductId = null
+                        targetPayIds.clear()
                         handlePayResult(R.string.payCancel, 1)
                     }
                     // 其他错误
                     else -> {
-                        targetPayProductId = null
+                        targetPayIds.clear()
                         handlePayResult(R.string.payFailure, 2)
                     }
                 }
@@ -116,12 +120,23 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
 
     /**
      * 通过服务器校验这个商品的状态 (校验、consume/ack)
+     * 1) UNSPECIFIED_STATE = 0：未知状态。一般是数据异常、老版本兼容、或者这个 Purchase 对象没有带上有效的状态值，业务上直接当成无效订单跳过就行
+     * 2) PURCHASED = 1：已购买。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
+     * 3) PENDING = 2：待处理。用户发起了支付请求、Play 生成订单记录，但钱还没确认到账。典型场景：现金充值、线下付款、运营商代扣这类非即时渠道
      */
     private suspend fun handlePurchase(purchase: Purchase, triggerPayEvent: Boolean = false) {
-        // 后端校验
+        // 不是已购买状态直接退出，PENDING / 其他状态不继续往下走 (不要在 PENDING 时做 acknowledge / consume)
+        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
+        // 后端订单校验
         val verifyResult = requestLayer({
             PayApi.instance.getGooglePurchaseVerifyApi(reqBodyOf("purchaseToken" to purchase.purchaseToken, "productIds" to purchase.products))
-        }).data ?: return
+        }).data
+        if (null == verifyResult) {
+            if (triggerPayEvent) {
+                handlePayResult(R.string.payFailure, 2)
+            }
+            return
+        }
         /**
          *  valid == false：订单无效（退款、撤销），不能去 consume /ack
          *  alreadyHandled == true：已经发过奖励，业务上一般不再重复处理
@@ -183,7 +198,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * 发起支付,传入查询得到的类 queryProductDetails
      */
     fun launchPay(productDetails: ProductDetails, offerToken: String) {
-        targetPayProductId = productDetails.productId
+//        targetPayProductId = productDetails.productId
+        targetPayIds = arrayListOf(productDetails.productId)
         handlePayResult(R.string.payInitiate)
         /**
          * launchBillingFlow 返回的 BillingResult 只是拉起弹窗的结果，返回值不等于支付成功
@@ -192,7 +208,20 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
          */
         val result = GoogleBilling.instance.launchBillingFlow(activity, productDetails, offerToken)
         if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
-            targetPayProductId = null
+            targetPayIds.clear()
+            handlePayResult(R.string.payFailure, 2)
+        }
+    }
+
+    /**
+     * queryProductDetails 方法获取的 productDetailsList 批量提取 productId/productType
+     */
+    fun launchPay(paramsList: List<BillingFlowParams.ProductDetailsParams>, targetIdList: ArrayList<String>) {
+        targetPayIds = ArrayList(targetIdList)
+        handlePayResult(R.string.payInitiate)
+        val result = GoogleBilling.instance.launchBillingFlow(activity, paramsList)
+        if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
+            targetPayIds.clear()
             handlePayResult(R.string.payFailure, 2)
         }
     }

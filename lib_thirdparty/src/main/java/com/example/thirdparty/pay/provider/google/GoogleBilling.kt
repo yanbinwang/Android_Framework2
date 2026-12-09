@@ -11,13 +11,10 @@ import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.ProductDetailsResult
 import com.android.billingclient.api.Purchase
-import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.queryProductDetails
 import com.example.common.BaseApplication
-import com.example.thirdparty.pay.provider.google.bean.ConnectState
-import com.example.thirdparty.pay.provider.google.bean.PurchaseResultBean
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -44,12 +41,11 @@ import kotlin.coroutines.resume
  */
 class GoogleBilling private constructor() {
     private val context = BaseApplication.instance.applicationContext
-    private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
-        // 统一分发购买结果，用 Flow 或者回调转发给业务页
-        _purchaseFlow.tryEmit(PurchaseResultBean(billingResult, purchases))
-    }
     private val billingClient = BillingClient.newBuilder(context)
-        .setListener(purchasesUpdatedListener)
+        .setListener { result, purchases ->
+            // 统一分发购买结果，用 Flow 或者回调转发给业务页
+            _purchaseFlow.tryEmit(result to purchases)
+        }
         /**
          * 有些支付方式不是即时扣款成功：比如现金充值、线下付款、运营商代扣，用户发起购买之后，状态先变成 PENDING，等后续渠道确认收钱了，订单才真正完成。
          * 1) 如果不开启这个，这类 pending 订单不会正常通知你
@@ -63,18 +59,24 @@ class GoogleBilling private constructor() {
              */
             PendingPurchasesParams.newBuilder()
                 .enableOneTimeProducts() // 启用一次性商品的待处理购买支持
-                .build()
-        ) // 开启待处理购买
+                .build()) // 开启待处理购买
         .enableAutoServiceReconnection() // 开启自动重连
         .build()
-    private var connectState = ConnectState.IDLE
     // 分发购买结果
-    private val _purchaseFlow = MutableSharedFlow<PurchaseResultBean>()
-    val purchaseFlow: SharedFlow<PurchaseResultBean> = _purchaseFlow
+    private val _purchaseFlow = MutableSharedFlow<Pair<BillingResult, List<Purchase>?>>()
+    private var connectState = ConnectState.IDLE
+
+    // 连接状态
+    private enum class ConnectState { IDLE, CONNECTING, CONNECTED, DISCONNECTED }
 
     companion object {
         val instance by lazy { GoogleBilling() }
     }
+
+    /**
+     * 全局订单回调 flow
+     */
+    val purchaseFlow: SharedFlow<Pair<BillingResult, List<Purchase>?>> = _purchaseFlow
 
     /**
      * 1) 新版 Billing 有自动重连机制，不需要在 onBillingServiceDisconnected 里面立刻死循环重连
@@ -221,15 +223,18 @@ class GoogleBilling private constructor() {
      * val offerToken = subsOffers.firstOrNull()?.offerToken
      */
     fun launchBillingFlow(activity: FragmentActivity, productDetails: ProductDetails, offerToken: String): BillingResult? {
+        return launchBillingFlow(activity, listOf(
+                BillingFlowParams.ProductDetailsParams.newBuilder()
+                    .setProductDetails(productDetails)
+                    .setOfferToken(offerToken)
+                    .build()))
+    }
+
+    fun launchBillingFlow(activity: FragmentActivity, paramsList: List<BillingFlowParams.ProductDetailsParams>): BillingResult? {
         if (!isReady()) return null
-        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
-            .setProductDetails(productDetails)
-            .setOfferToken(offerToken)
-            .build()
         val flowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(productParams))
+            .setProductDetailsParamsList(paramsList)
             .build()
-        // 要求主线程调用
         return billingClient.launchBillingFlow(activity, flowParams)
     }
 
