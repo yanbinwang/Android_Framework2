@@ -11,6 +11,7 @@ import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.ProductDetailsResult
 import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesResult
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.queryProductDetails
@@ -42,12 +43,12 @@ import kotlin.coroutines.resume
 class GoogleBilling private constructor() {
     private val context = BaseApplication.instance.applicationContext
     private val billingClient = BillingClient.newBuilder(context)
-        .setListener { result, purchases ->
+        .setListener { billingResult, purchasesList ->
             // 统一分发购买结果，用 Flow 或者回调转发给业务页
-            _purchaseFlow.tryEmit(result to purchases)
+            _purchaseFlow.tryEmit(PurchasesResult(billingResult, purchasesList.orEmpty()))
         }
         /**
-         * 有些支付方式不是即时扣款成功：比如现金充值、线下付款、运营商代扣，用户发起购买之后，状态先变成 PENDING，等后续渠道确认收钱了，订单才真正完成。
+         * 开启待处理购买 (有些支付方式不是即时扣款成功：比如现金充值、线下付款、运营商代扣，用户发起购买之后，状态先变成 PENDING，等后续渠道确认收钱了，订单才真正完成)
          * 1) 如果不开启这个，这类 pending 订单不会正常通知你
          * 2) 海外部分地区、部分支付渠道会出现这个状态，不开启会丢单
          */
@@ -55,16 +56,20 @@ class GoogleBilling private constructor() {
             /**
              * 1) 收到 PurchasesUpdatedListener 回调时，购买结果不一定是立刻成功；要判断购买状态，pending 状态不能直接发奖励，等后续谷歌回调更新成已完成
              * 2) 就算开启了，大部分信用卡支付还是即时完成，不会进 pending
-             * 3) 如果产品只有订阅，理论上可以不写 enableOneTimeProducts()；但绝大多数海外内购 App 直接带上，更稳妥
+             * 3) 如果产品只有订阅，理论上可以不写 enableOneTimeProducts()；但绝大多数海外内购 App 直接带上更稳妥
              */
             PendingPurchasesParams.newBuilder()
-                .enableOneTimeProducts() // 启用一次性商品的待处理购买支持
-                .build()) // 开启待处理购买
-        .enableAutoServiceReconnection() // 开启自动重连
+                // 启用一次性商品的待处理购买支持
+                .enableOneTimeProducts()
+                .build())
+        // 开启自动重连
+        .enableAutoServiceReconnection()
         .build()
     // 分发购买结果
-    private val _purchaseFlow = MutableSharedFlow<Pair<BillingResult, List<Purchase>?>>()
+    private val _purchaseFlow = MutableSharedFlow<PurchasesResult>()
     private var connectState = ConnectState.IDLE
+    // 全局订单回调 flow
+    val purchaseFlow: SharedFlow<PurchasesResult> = _purchaseFlow
 
     // 连接状态
     private enum class ConnectState { IDLE, CONNECTING, CONNECTED, DISCONNECTED }
@@ -74,14 +79,9 @@ class GoogleBilling private constructor() {
     }
 
     /**
-     * 全局订单回调 flow
-     */
-    val purchaseFlow: SharedFlow<Pair<BillingResult, List<Purchase>?>> = _purchaseFlow
-
-    /**
      * 1) 新版 Billing 有自动重连机制，不需要在 onBillingServiceDisconnected 里面立刻死循环重连
      * 2) 保守稳妥写法：业务要发起查商品 / 拉起支付前，先判断是否 isReady，没就绪再触发连接，也就是文档说的「下一次请求时再重连」
-     * 3) onBillingSetupFinished 只是连接回调，不建议把业务查询、拉起支付直接写死在这里。更好的方式：连接成功之后，外部挂起的业务请求继续往下跑。
+     * 3) onBillingSetupFinished 只是连接回调，不建议把业务查询、拉起支付直接写死在这里。更好的方式：连接成功之后，外部挂起的业务请求继续往下跑
      */
     fun startConnection() {
         if (connectState == ConnectState.CONNECTING || connectState == ConnectState.CONNECTED) return
@@ -89,7 +89,7 @@ class GoogleBilling private constructor() {
         billingClient.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: BillingResult) {
                 connectState = if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                    // BillingClient 已经就绪。你可以在这里发起查询购买订单等操作。
+                    // BillingClient 已经就绪。你可以在这里发起查询购买订单等操作
                     ConnectState.CONNECTED
                 } else {
                     ConnectState.DISCONNECTED
@@ -98,8 +98,8 @@ class GoogleBilling private constructor() {
 
             override fun onBillingServiceDisconnected() {
                 /**
-                 * 如果开启了库自带的自动重连，这里可以留空（不做任何处理），由结算库自己负责重试。你仍然可以在这里做一些不需要重试的任务，例如打日志、更新 UI 展示“已断开”状态。
-                 * 如果没有开启自动重连，则应当等到下一次要调用支付相关能力时，再调用 startConnection() 尝试重新建立连接。
+                 * 如果开启了库自带的自动重连，这里可以留空（不做任何处理），由结算库自己负责重试。你仍然可以在这里做一些不需要重试的任务，例如打日志、更新 UI 展示“已断开”状态
+                 * 如果没有开启自动重连，则应当等到下一次要调用支付相关能力时，再调用 startConnection() 尝试重新建立连接
                  */
                 connectState = ConnectState.DISCONNECTED
             }
@@ -124,19 +124,6 @@ class GoogleBilling private constructor() {
      *   不能用 consume；成功后同样需要 acknowledgePurchaseAsync
      *   有单独的 subscriptionOfferDetails 拿价格、周期、优惠
      * @return 成功列表 + 未获取到的商品列表
-     *
-     * val result: ProductDetailsResult = billingClient.queryProductDetails(params)
-     * if (result.billingResult.responseCode == BillingResponseCode.OK) {
-     *     val list = result.productDetailsList.orEmpty()
-     *     for (pd in list) {
-     *         // 处理 INAPP / SUBS 价格信息
-     *     }
-     * } else {
-     *     val debugMsg = result.billingResult.debugMessage
-     *     // 整体查询失败
-     * }
-     *  billingResult：整批请求的结果码和调试信息
-     *  productDetailsList：成功拿到的商品集合，可空
      */
     suspend fun queryProductDetails(productIdList: List<String>, productType: String): ProductDetailsResult {
         val productList = productIdList.map { id ->

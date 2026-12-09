@@ -7,6 +7,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.example.common.event.EventCode.EVENT_PAY_CANCEL
@@ -17,7 +18,7 @@ import com.example.common.network.repository.requestLayer
 import com.example.common.network.repository.withHandling
 import com.example.common.utils.builder.toast
 import com.example.framework.utils.function.value.orFalse
-import com.example.framework.utils.function.value.safeGet
+import com.example.framework.utils.function.value.toNewList
 import com.example.thirdparty.R
 import com.example.thirdparty.pay.network.PayApi
 import com.example.thirdparty.pay.provider.google.bean.ProductKind
@@ -46,7 +47,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                      * 2) 校验成功后：消耗 / acknowledge
                      */
                     BillingClient.BillingResponseCode.OK -> {
-                        if (purchases.isNullOrEmpty()) {
+                        if (purchases.isEmpty()) {
                             handlePayResult(R.string.payFailure, 2)
                         } else {
                             payJob?.cancel()
@@ -55,19 +56,19 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                                     val shouldTrigger = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
                                     handlePurchase(purchase, shouldTrigger)
                                 })
-                            }.withHandling(end = {
+                            }.withHandling({
+                                handlePayResult(R.string.payFailure, 2)
+                            }, {
                                 targetPayIds.clear()
                             }).launchIn(activity.lifecycleScope)
                         }
                     }
                     // 用户取消
                     BillingClient.BillingResponseCode.USER_CANCELED -> {
-                        targetPayIds.clear()
                         handlePayResult(R.string.payCancel, 1)
                     }
                     // 其他错误
                     else -> {
-                        targetPayIds.clear()
                         handlePayResult(R.string.payFailure, 2)
                     }
                 }
@@ -76,29 +77,51 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     /**
-     * 只要本地查到包含当前商品 id 的订单，先临时锁购买按钮，提示正在核验；
-     * 锁只是一个前置防护，防止用户同时发起新支付，而不是直接判定它是异常漏单。
-     * 后续等 handlePurchase 走完后端校验，再修正最终状态：
-     *
-     *  如果是非消耗品、有效：保持按钮不可点击（已拥有）
-     *  如果是消耗品，校验通过并且后续 consume 成功：下次进来标记消失，按钮放开
-     *  如果后端判定无效（退款等）：解除锁定，按钮恢复可点击
+     * 详情页专用：拉商品详情 + 同步扫描本地购买记录做补偿，返回是否存在候选订单 + 商品详情
+     * 1) 只要本地查到包含当前商品 id 的订单，先临时锁购买按钮，提示正在核验
+     * 2) 锁只是一个前置防护，防止用户同时发起新支付，而不是直接判定它是异常漏单
+     * 3) 后续等 handlePurchase 走完后端校验，再修正最终状态
+     *  (1) 如果是非消耗品、有效：保持按钮不可点击（已拥有）
+     *  (2) 如果是消耗品，校验通过并且后续 consume 成功：下次进来标记消失，按钮放开
+     *  (3) 如果后端判定无效（退款等）：解除锁定，按钮恢复可点击
      * @param productId 商品id
      * @param productType INAPP / SUBS
      */
-    suspend fun suspendingProductDetails(productId: String, productType: String): Pair<Boolean, ProductDetails?> {
-        // 本地缓存里存在一条包含这个商品 id 的 Purchase 记录
-        var hasCandidatePurchase = false
-        var productDetails: ProductDetails? = null
+    suspend fun suspendingLoadProductWithPurchaseSync(productId: String, productType: String): Pair<Boolean, ProductDetails?> {
         // 查询已购订单，用于补偿漏单
-        hasCandidatePurchase = suspendingQueryPurchases(productId, productType)
-        // 查询可供购买的商品
-        val productDetailsResult = GoogleBilling.instance.queryProductDetails(productId, productType)
-        if (productDetailsResult.billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-            // 就算返回码是 OK，也有可能列表为空（商品地区不可用、下架）
-            productDetails = productDetailsResult.productDetailsList.safeGet(0)
-        }
+        val hasCandidatePurchase = suspendingQueryPurchases(productId, productType)
+        // 本地缓存里存在一条包含这个商品 id 的 Purchase 记录
+        val productDetails = suspendingProductDetails(productId, productType)
+        // 返回结果
         return hasCandidatePurchase to productDetails
+    }
+
+    /**
+     * 单品查询商品元数据（价格、offer、商品信息）
+     * 只负责拉取谷歌商品信息，不做订单校验、补偿处理
+     * @param productId 商品id
+     * @param productType 商品类型：INAPP / SUBS
+     * @return 成功返回商品详情；未找到/失败返回 null
+     */
+    suspend fun suspendingProductDetails(productId: String, productType: String): ProductDetails? {
+        val list = suspendingProductDetails(listOf(productId), productType)
+        return list?.firstOrNull()
+    }
+
+    /**
+     * 批量查询商品元数据（价格、offer、商品信息）
+     * 只负责拉取谷歌商品信息，不做订单校验、补偿处理
+     * @param productIdList 商品id集合
+     * @param productType 商品类型：INAPP / SUBS
+     * @return 成功返回商品列表；失败返回 null；注意：传入的 id 不一定全部返回（地区不可售/下架会被过滤）
+     */
+    suspend fun suspendingProductDetails(productIdList: List<String>, productType: String): List<ProductDetails>? {
+        val productDetailsResult = GoogleBilling.instance.queryProductDetails(productIdList, productType)
+        return if (productDetailsResult.billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+            productDetailsResult.productDetailsList
+        } else {
+            null
+        }
     }
 
     /**
@@ -166,13 +189,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     private suspend fun consumePurchase(purchase: Purchase, triggerPayEvent: Boolean) {
-        GoogleBilling.instance.consumePurchase(purchase.purchaseToken).let {
-            if (it.responseCode == BillingClient.BillingResponseCode.OK) {
-                if (triggerPayEvent) handlePayResult(R.string.paySuccess, 0)
-            } else {
-                if (triggerPayEvent) handlePayResult(R.string.payFailure, 2)
-            }
-        }
+        handleBillingResult(GoogleBilling.instance.consumePurchase(purchase.purchaseToken), triggerPayEvent)
     }
 
     private suspend fun acknowledgePurchase(purchase: Purchase, triggerPayEvent: Boolean) {
@@ -181,13 +198,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
          * isAcknowledged = false：谷歌还没收到你的确认
          */
         if (!purchase.isAcknowledged) {
-            GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken).let {
-                if (it.responseCode == BillingClient.BillingResponseCode.OK) {
-                    if (triggerPayEvent) handlePayResult(R.string.paySuccess, 0)
-                } else {
-                    if (triggerPayEvent) handlePayResult(R.string.payFailure, 2)
-                }
-            }
+            handleBillingResult(GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken), triggerPayEvent)
         } else {
             // 已经 ack，后端校验有效未处理
             if (triggerPayEvent) handlePayResult(R.string.paySuccess, 0)
@@ -198,7 +209,6 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * 发起支付,传入查询得到的类 queryProductDetails
      */
     fun launchPay(productDetails: ProductDetails, offerToken: String) {
-//        targetPayProductId = productDetails.productId
         targetPayIds = arrayListOf(productDetails.productId)
         handlePayResult(R.string.payInitiate)
         /**
@@ -208,7 +218,6 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
          */
         val result = GoogleBilling.instance.launchBillingFlow(activity, productDetails, offerToken)
         if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
-            targetPayIds.clear()
             handlePayResult(R.string.payFailure, 2)
         }
     }
@@ -216,21 +225,57 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     /**
      * queryProductDetails 方法获取的 productDetailsList 批量提取 productId/productType
      */
+    fun launchPay(productDetailsList: List<ProductDetails>) {
+        val paramsList = ArrayList<BillingFlowParams.ProductDetailsParams>()
+        productDetailsList.forEach {
+            val offerToken = when (it.productType) {
+                BillingClient.ProductType.INAPP -> {
+                    it.oneTimePurchaseOfferDetails?.offerToken
+                }
+                BillingClient.ProductType.SUBS -> {
+                    it.subscriptionOfferDetails?.firstOrNull()?.offerToken
+                }
+                else -> {
+                    null
+                }
+            }.orEmpty()
+            paramsList.add(BillingFlowParams.ProductDetailsParams.newBuilder()
+                .setProductDetails(it)
+                .setOfferToken(offerToken)
+                .build())
+        }
+        val targetIdList = productDetailsList.toNewList { it.productId }
+        launchPay(paramsList, targetIdList)
+    }
+
     fun launchPay(paramsList: List<BillingFlowParams.ProductDetailsParams>, targetIdList: ArrayList<String>) {
         targetPayIds = ArrayList(targetIdList)
         handlePayResult(R.string.payInitiate)
         val result = GoogleBilling.instance.launchBillingFlow(activity, paramsList)
         if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
-            targetPayIds.clear()
             handlePayResult(R.string.payFailure, 2)
         }
     }
 
     /**
-     * 统一处理
+     * 统一处理账单结果
+     */
+    private fun handleBillingResult(result: BillingResult, triggerPayEvent: Boolean) {
+        if (triggerPayEvent) {
+            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                handlePayResult(R.string.paySuccess, 0)
+            } else {
+                handlePayResult(R.string.payFailure, 2)
+            }
+        }
+    }
+
+    /**
+     * 统一处理支付结果
      */
     private fun handlePayResult(resId: Int, type: Int = -1) {
         resId.toast()
+        if (0 > type) targetPayIds.clear()
         when (type) {
             0 -> EVENT_PAY_SUCCESS.post()
             1 -> EVENT_PAY_CANCEL.post()
