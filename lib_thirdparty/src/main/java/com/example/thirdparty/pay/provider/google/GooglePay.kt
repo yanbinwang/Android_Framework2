@@ -35,6 +35,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     private var payJob: Job? = null
     private var resultJob: Job? = null
     private var targetPayIds = ArrayList<String>()
+    private val shouldTrigger: Boolean
+        get() = targetPayIds.isNotEmpty()
 
     init {
         activity.lifecycle.addObserver(this)
@@ -52,24 +54,24 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                         } else {
                             payJob?.cancel()
                             payJob = flow {
-                                var hasAnyMatch = false
-                                val lastIndex = purchases.lastIndex
-                                for(index in purchases.indices) {
-                                    /**
-                                     * purchase.products：这条订单对应的商品 id 列表（一笔订单可以包含多个商品）
-                                     * targetPayIds.toSet()：本次拉起支付时，你记录下来要购买的商品 id 集合
-                                     * intersect(...)：求交集，找两边都存在的 id
-                                     * isNotEmpty()：交集不为空 → 说明这条订单里包含本次支付想要买的商品
-                                     * shouldTrigger = true 代表：这条订单是刚刚这次支付触发的，符合条件，可以抛出支付成功事件；false 就是历史补偿订单，不抛成功事件，只做校验、consume/ack 结清
-                                     */
-                                    val purchase = purchases[index]
-                                    val shouldTrigger = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
-                                    if (shouldTrigger) {
-                                        hasAnyMatch = true
+                                var hasAnyTarget = false
+                                var allTargetOk = true
+                                for (purchase in purchases) {
+                                    // 校验商品的状态
+                                    val purchaseResult = handlePurchase(purchase)
+                                    // 求交集，找两边都存在的 id
+                                    val isTarget = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
+                                    if (isTarget) {
+                                        hasAnyTarget = true
+                                        if (!purchaseResult) allTargetOk = false
                                     }
-                                    // 只有到最后一条，并且整批里面存在本次支付的商品，才传 true
-                                    val passTrigger = (index == lastIndex) && hasAnyMatch
-                                    handlePurchase(purchase, passTrigger)
+                                }
+                                if (shouldTrigger && hasAnyTarget) {
+                                    if (allTargetOk) {
+                                        handlePayResult(R.string.paySuccess, 0)
+                                    } else {
+                                        handlePayResult(R.string.payFailure, 2)
+                                    }
                                 }
                                 emit(Unit)
                             }.withHandling({
@@ -105,11 +107,43 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      */
     suspend fun suspendingLoadProductWithPurchaseSync(productId: String, productType: String): Pair<Boolean, ProductDetails?> {
         // 查询已购订单，用于补偿漏单
-        val hasCandidatePurchase = suspendingQueryPurchases(productId, productType)
+        val hasCandidatePurchase = suspendingHasCandidatePurchase(productId, productType)
         // 本地缓存里存在一条包含这个商品 id 的 Purchase 记录
         val productDetails = suspendingProductDetails(productId, productType)
         // 返回结果
         return hasCandidatePurchase to productDetails
+    }
+
+    /**
+     * 当前商品 [productId] 是否存在本地购买记录（候选订单）
+     * 同时批量对拿到的全部购买记录执行补偿结清逻辑
+     * 仅本地判断，最终权益状态以服务器校验结果为准
+     */
+    suspend fun suspendingHasCandidatePurchase(productId: String, productType: String): Boolean {
+        var hasCandidatePurchase = false
+        val purchaseList = suspendingQueryPurchases(productType)
+        if (!purchaseList.isNullOrEmpty()) {
+            for (purchase in purchaseList) {
+                if (purchase.products.contains(productId)) {
+                    hasCandidatePurchase = true
+                }
+                handlePurchase(purchase)
+            }
+        }
+        return hasCandidatePurchase
+    }
+
+    /**
+     * 查询该 productType 下谷歌本地已购订单列表
+     * 失败 / 非 OK 则返回 null
+     */
+    suspend fun suspendingQueryPurchases(productType: String): List<Purchase>? {
+        val (purchasesResult, purchaseList) = GoogleBilling.instance.queryPurchases(productType)
+        return if (purchasesResult.responseCode == BillingClient.BillingResponseCode.OK) {
+            purchaseList
+        } else {
+            null
+        }
     }
 
     /**
@@ -141,83 +175,60 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     /**
-     * 查询已购订单
-     */
-    suspend fun suspendingQueryPurchases(productId: String, productType: String): Boolean {
-        var hasCandidatePurchase = false
-        val (purchasesResult, purchaseList) = GoogleBilling.instance.queryPurchases(productType)
-        if (purchasesResult.responseCode == BillingClient.BillingResponseCode.OK) {
-            for (purchase in purchaseList) {
-                if (purchase.products.contains(productId)) {
-                    hasCandidatePurchase = true
-                }
-                handlePurchase(purchase)
-            }
-        }
-        return hasCandidatePurchase
-    }
-
-    /**
-     * 通过服务器校验这个商品的状态 (校验、consume/ack)
+     * 通过服务器校验商品的状态 (校验、consume/ack)
      * 1) UNSPECIFIED_STATE = 0：未知状态。一般是数据异常、老版本兼容、或者这个 Purchase 对象没有带上有效的状态值，业务上直接当成无效订单跳过就行
      * 2) PURCHASED = 1：已购买。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
      * 3) PENDING = 2：待处理。用户发起了支付请求、Play 生成订单记录，但钱还没确认到账。典型场景：现金充值、线下付款、运营商代扣这类非即时渠道
      */
-    private suspend fun handlePurchase(purchase: Purchase, triggerPayEvent: Boolean = false) {
+    private suspend fun handlePurchase(purchase: Purchase): Boolean {
         // 不是已购买状态直接退出，PENDING / 其他状态不继续往下走 (不要在 PENDING 时做 acknowledge / consume)
-        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
+        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return false
         // 后端订单校验
         val verifyResult = requestLayer({
             PayApi.instance.getGooglePurchaseVerifyApi(reqBodyOf("purchaseToken" to purchase.purchaseToken, "productIds" to purchase.products))
-        }).data
-        if (null == verifyResult) {
-            if (triggerPayEvent) {
-                handlePayResult(R.string.payFailure, 2)
-            }
-            return
-        }
+        }).data ?: return false
         /**
          *  valid == false：订单无效（退款、撤销），不能去 consume /ack
          *  alreadyHandled == true：已经发过奖励，业务上一般不再重复处理
          */
-        if (!verifyResult.valid.orFalse || verifyResult.alreadyHandled.orFalse) return
-        // 根据类型发起
-        when (verifyResult.kind) {
+        if (!verifyResult.valid.orFalse || verifyResult.alreadyHandled.orFalse) return false
+        // 根据服务器返回的商品类型发起不同的 sdk 处理
+        return when (verifyResult.kind) {
             // 消耗品
             ProductKind.CONSUMABLE -> {
-                consumePurchase(purchase, triggerPayEvent)
+                consumePurchase(purchase)
             }
             // 非消耗品
             ProductKind.NON_CONSUMABLE -> {
-                acknowledgePurchase(purchase, triggerPayEvent)
+                acknowledgePurchase(purchase)
             }
             // 订阅
             ProductKind.SUBSCRIPTION -> {
                 if (verifyResult.isNewSubscription.orFalse) {
-                    acknowledgePurchase(purchase, triggerPayEvent)
+                    acknowledgePurchase(purchase)
                 } else {
                     // 续费：不需要 ack，后端校验有效未处理，按需决定要不要发成功 (如果续费是后端主动推送通知，客户端不需要在回调里弹成功，这里就要删掉这个 if (triggerPayEvent))
-                    if (triggerPayEvent) handlePayResult(R.string.paySuccess, 0)
+                    true
                 }
             }
-            else -> {}
+            else -> false
         }
     }
 
-    private suspend fun consumePurchase(purchase: Purchase, triggerPayEvent: Boolean) {
-        handleBillingResult(GoogleBilling.instance.consumePurchase(purchase.purchaseToken), triggerPayEvent)
+    private suspend fun consumePurchase(purchase: Purchase): Boolean {
+        return handleBillingResult(GoogleBilling.instance.consumePurchase(purchase.purchaseToken))
     }
 
-    private suspend fun acknowledgePurchase(purchase: Purchase, triggerPayEvent: Boolean) {
+    private suspend fun acknowledgePurchase(purchase: Purchase): Boolean {
         /**
-         * isAcknowledged = true：这笔订单已经被你的 App 告知谷歌：我已经交付了权益
-         * isAcknowledged = false：谷歌还没收到你的确认
+         * isAcknowledged = true：这笔订单已经被 App 告知谷歌：我已经交付了权益，后端校验有效未处理
+         * isAcknowledged = false：谷歌还没收到确认
          */
-        if (!purchase.isAcknowledged) {
-            handleBillingResult(GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken), triggerPayEvent)
+        return if (!purchase.isAcknowledged) {
+            handleBillingResult(GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken))
         } else {
             // 已经 ack，后端校验有效未处理
-            if (triggerPayEvent) handlePayResult(R.string.paySuccess, 0)
+            true
         }
     }
 
@@ -256,9 +267,9 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                 }
             }.orEmpty()
             paramsList.add(BillingFlowParams.ProductDetailsParams.newBuilder()
-                .setProductDetails(it)
-                .setOfferToken(offerToken)
-                .build())
+                    .setProductDetails(it)
+                    .setOfferToken(offerToken)
+                    .build())
         }
         val targetIdList = productDetailsList.toNewList { it.productId }
         launchPay(paramsList, targetIdList)
@@ -276,14 +287,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     /**
      * 统一处理账单结果
      */
-    private fun handleBillingResult(result: BillingResult, triggerPayEvent: Boolean) {
-        if (triggerPayEvent) {
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                handlePayResult(R.string.paySuccess, 0)
-            } else {
-                handlePayResult(R.string.payFailure, 2)
-            }
-        }
+    private fun handleBillingResult(result: BillingResult): Boolean {
+        return result.responseCode == BillingClient.BillingResponseCode.OK
     }
 
     /**
