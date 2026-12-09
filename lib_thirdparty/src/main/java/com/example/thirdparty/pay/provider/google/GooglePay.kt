@@ -52,10 +52,26 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                         } else {
                             payJob?.cancel()
                             payJob = flow {
-                                emit(purchases.forEach { purchase ->
+                                var hasAnyMatch = false
+                                val lastIndex = purchases.lastIndex
+                                for(index in purchases.indices) {
+                                    /**
+                                     * purchase.products：这条订单对应的商品 id 列表（一笔订单可以包含多个商品）
+                                     * targetPayIds.toSet()：本次拉起支付时，你记录下来要购买的商品 id 集合
+                                     * intersect(...)：求交集，找两边都存在的 id
+                                     * isNotEmpty()：交集不为空 → 说明这条订单里包含本次支付想要买的商品
+                                     * shouldTrigger = true 代表：这条订单是刚刚这次支付触发的，符合条件，可以抛出支付成功事件；false 就是历史补偿订单，不抛成功事件，只做校验、consume/ack 结清
+                                     */
+                                    val purchase = purchases[index]
                                     val shouldTrigger = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
-                                    handlePurchase(purchase, shouldTrigger)
-                                })
+                                    if (shouldTrigger) {
+                                        hasAnyMatch = true
+                                    }
+                                    // 只有到最后一条，并且整批里面存在本次支付的商品，才传 true
+                                    val passTrigger = (index == lastIndex) && hasAnyMatch
+                                    handlePurchase(purchase, passTrigger)
+                                }
+                                emit(Unit)
                             }.withHandling({
                                 handlePayResult(R.string.payFailure, 2)
                             }, {
