@@ -1,7 +1,6 @@
 package com.example.framework.utils.function.view
 
 import android.app.Activity
-import android.content.Context
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -20,10 +19,8 @@ import android.text.method.LinkMovementMethod
 import android.text.method.PasswordTransformationMethod
 import android.text.style.ClickableSpan
 import android.util.TypedValue
-import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioButton
@@ -39,12 +36,13 @@ import androidx.lifecycle.LifecycleOwner
 import com.example.framework.utils.BlackListFilter
 import com.example.framework.utils.ChineseCharFilter
 import com.example.framework.utils.DecimalInputFilter
-import com.example.framework.utils.EditTextUtil
 import com.example.framework.utils.NoEmojiFilter
 import com.example.framework.utils.NumberLimitFilter
 import com.example.framework.utils.SpaceInputFilter
+import com.example.framework.utils.SpaceTextWatcher
 import com.example.framework.utils.WhiteListFilter
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
+import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.font
 import com.example.framework.utils.function.value.add
 import com.example.framework.utils.function.value.divide
@@ -54,9 +52,7 @@ import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.value.parseColor
 import com.example.framework.utils.function.value.subtract
 import com.example.framework.utils.function.value.toArrayList
-import com.example.framework.utils.function.view.ExtraTextViewFunctions.hideSoftKeyboard
-import com.example.framework.utils.function.view.ExtraTextViewFunctions.insertAtFocusedPosition
-import com.example.framework.utils.function.view.ExtraTextViewFunctions.showSoftKeyboard
+import java.lang.ref.WeakReference
 import java.math.RoundingMode
 import java.util.Random
 
@@ -449,7 +445,7 @@ fun EditText?.showInput(observer: LifecycleOwner) {
     this ?: return
     focus()
     observer.schedule({
-        showSoftKeyboard(context, this)
+        showSoftInputRequireFocus()
     }, 200)
 }
 
@@ -458,7 +454,7 @@ fun EditText?.showInput(observer: LifecycleOwner) {
  */
 fun EditText?.hideKeyboard() {
     this ?: return
-    hideSoftKeyboard(context, this)
+    hideSoftInputDeprecatedFlag()
     clearFocus()
 }
 
@@ -472,11 +468,19 @@ fun EditText?.clear() {
 }
 
 /**
- * 指定光标插入字符串
+ * 在光标位置插入文本；如果有选中文字，会直接替换选中内容
  */
-fun EditText?.insertAtFocus(string: String) {
-    this ?: return
-    insertAtFocusedPosition(this, string)
+fun EditText.insertAtCursor(text: String) {
+    // 获取光标所在位置
+    val pos = selectionStart
+    // 获取EditText的文字
+    val editable = editableText
+    // 光标所在位置插入文字
+    if (pos in editable.indices) {
+        editable.insert(pos, text)
+    } else {
+        editable.append(text)
+    }
 }
 
 /**
@@ -531,7 +535,8 @@ fun EditText?.isZero(): Boolean {
 }
 
 /**
- * 添加EditText的InputFilter
+ * 追加 InputFilter，不会覆盖原有过滤器
+ * @param filterList 待添加的过滤器实例
  */
 fun EditText?.addFilter(vararg filterList: InputFilter) {
     this ?: return
@@ -540,7 +545,8 @@ fun EditText?.addFilter(vararg filterList: InputFilter) {
 }
 
 /**
- * 去除EditText的InputFilter
+ * 追加 InputFilter，不会覆盖原有过滤器
+ * @param filterList 待添加的过滤器实例
  */
 fun EditText?.removeFilter(vararg filterClasses: Class<out InputFilter>) {
     this ?: return
@@ -555,6 +561,10 @@ fun EditText?.removeFilter(vararg filterClasses: Class<out InputFilter>) {
     filters = newFilters.toTypedArray()
 }
 
+/**
+ * 【内部】自定义条件移除 InputFilter
+ * @param func 返回 true 代表该 Filter 需要被删掉
+ */
 internal fun EditText?.removeFilter(func: (InputFilter) -> Boolean) {
     this ?: return
     // 安全获取当前筛选器列表（null 兜底为空列表）
@@ -563,6 +573,30 @@ internal fun EditText?.removeFilter(func: (InputFilter) -> Boolean) {
     val remainingFilters = currentFilters.filterNot(func)
     // 重新设置筛选器（转数组）
     filters = remainingFilters.toTypedArray()
+}
+
+/**
+ * 手机号格式化：自动四位加空格
+ * 注意：获取文本时自带空格，取值记得 replace(" ", "")
+ * 1) 清除旧的 LengthFilter，避免冲突
+ * 2) 最大限制 13 位（纯数字手机号）
+ * 3) 输入类型为电话键盘
+ * 4) 绑定生命周期，页面销毁自动移除 TextWatcher
+ */
+fun EditText.setupPhoneSpaceFormat() {
+    // 移除旧长度限制过滤器，防止重复冲突
+    removeFilter { it is InputFilter.LengthFilter }
+    // 最大 13 位
+    addFilter(InputFilter.LengthFilter(13))
+    // 电话输入键盘
+    inputType = InputType.TYPE_CLASS_PHONE
+    val watcher = SpaceTextWatcher(WeakReference(this))
+    addTextChangedListener(watcher)
+    getLifecycleOwner()?.lifecycle?.doOnDestroy {
+        if (isAttachedToWindow) {
+            removeTextChangedListener(watcher)
+        }
+    }
 }
 
 /**
@@ -644,30 +678,66 @@ fun EditText?.maxLimit(maxLength: Int, maxDecimal: Int) {
 }
 
 /**
- * 设置输出格式
+ * 按业务编码设置输入类型 [参考 TextView 内 getInputType() 方法]
  */
 fun EditText?.inputType(inputType: Int) {
     this ?: return
-    EditTextUtil.setInputType(this, inputType)
+    setInputType(
+        when (inputType) {
+            // text
+            0 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+            // textPassword
+            1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            // phone
+            2 -> InputType.TYPE_CLASS_PHONE
+            // number
+            3 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_NORMAL
+            // rate,numberDecimal
+            9, 4 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            // email
+            5 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            // idcard,textVisiblePassword
+            8, 6 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            // money
+            7 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+            // text
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+        }
+    )
 }
 
 /**
- * 设置按键格式
+ * 设置输入法回车按键样式
  */
 fun EditText?.imeOptions(imeOptions: Int) {
     this ?: return
-    EditTextUtil.setImeOptions(this, imeOptions)
+    setImeOptions(
+        when (imeOptions) {
+            0 -> EditorInfo.IME_ACTION_DONE
+            1 -> EditorInfo.IME_ACTION_GO
+            2 -> EditorInfo.IME_ACTION_NEXT
+            3 -> EditorInfo.IME_ACTION_NONE
+            4 -> EditorInfo.IME_ACTION_PREVIOUS
+            5 -> EditorInfo.IME_ACTION_SEARCH
+            6 -> EditorInfo.IME_ACTION_SEND
+            7 -> EditorInfo.IME_ACTION_UNSPECIFIED
+            else -> EditorInfo.IME_ACTION_DONE
+        }
+    )
 }
 
 /**
- * 屏蔽页面中的edit输入框的弹出
+ * 禁止指定 EditText 获取焦点时自动弹出软键盘
+ * 注意：
+ * 1) SOFT_INPUT_STATE_ALWAYS_HIDDEN 是窗口全局策略，会影响本页面其他输入框；不需要全局控制可以删掉这一行
+ * 2) showSoftInputOnFocus 正式公开于 API 26；低于 26 使用反射兜底，部分厂商 ROM 可能失效
  */
-fun Activity?.inputHidden(vararg edits: EditText?): ArrayList<EditText?>? {
+fun Activity?.hideSoftInputOnFocus(vararg edits: EditText?): ArrayList<EditText?>? {
     this ?: return null
     val list = listOf(*edits)
-    // 建立对应的绑定关系，让edittext不再弹出系统的输入框
+    // 建立对应的绑定关系，让 EditText 不再弹出系统的输入框
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-    // api26+的版本已经公开了setShowSoftInputOnFocus,不再需要反射
+    // api26+的版本已经公开了 setShowSoftInputOnFocus 不再需要反射
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         list.forEach { editText ->
             editText?.showSoftInputOnFocus = false
@@ -677,7 +747,9 @@ fun Activity?.inputHidden(vararg edits: EditText?): ArrayList<EditText?>? {
             val method = EditText::class.java.getMethod("setShowSoftInputOnFocus", Boolean::class.javaPrimitiveType)
             method.isAccessible = true
             list.forEach { editText ->
-                editText?.let { method.invoke(it, false) }
+                editText?.let {
+                    method.invoke(it, false)
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -788,43 +860,5 @@ interface OnMultiTextWatcher : TextWatcher {
     }
 
     override fun afterTextChanged(s: Editable) {
-    }
-}
-
-object ExtraTextViewFunctions {
-
-    /**
-     * 弹出软键盘
-     */
-    fun showSoftKeyboard(context: Context, view: View) {
-        val inputManager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        inputManager?.showSoftInput(view, 0)
-    }
-
-    /**
-     * 隐藏软键盘(可用于Activity，Fragment)
-     */
-    fun hideSoftKeyboard(context: Context, view: View) {
-        val inputMethodManager = context.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
-        inputMethodManager?.hideSoftInputFromWindow(view.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-    }
-
-    /**
-     * 实现将扫描结果插入在EditText光标处
-     * @param editText
-     * @param index 获取光标所在位置
-     * @param text 插入的文本
-     */
-    fun insertAtFocusedPosition(editText: EditText, text: String) {
-        // 获取光标所在位置
-        val index = editText.selectionStart
-        // 获取EditText的文字
-        val edit = editText.editableText
-        if (index in edit.indices) {
-            // 光标所在位置插入文字
-            edit.insert(index, text)
-        } else {
-            edit.append(text)
-        }
     }
 }
