@@ -17,6 +17,7 @@ import com.example.common.network.repository.reqBodyOf
 import com.example.common.network.repository.requestLayer
 import com.example.common.network.repository.withHandling
 import com.example.common.utils.builder.toast
+import com.example.framework.utils.function.value.findIndexOf
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.value.toNewList
 import com.example.thirdparty.R
@@ -69,7 +70,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                                 // 根据此次支付返回结果循环处理 (类似于 suspendingLoadProductWithPurchaseSync 内部调用 suspendingHasCandidatePurchase)
                                 for (purchase in purchases) {
                                     // 校验商品状态
-                                    val purchaseResult = handlePurchase(purchase)
+                                    val purchaseResult = suspendingPurchaseHandle(purchase)
                                     // 获取支付发起时候的 id 和谷歌支付返回的集合里的 id 的交集，找两边都存在的 id
                                     val isTarget = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
                                     if (isTarget) {
@@ -118,7 +119,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      */
     suspend fun suspendingLoadProductWithPurchaseSync(productId: String, productType: String): Pair<Boolean, ProductDetails?> {
         // 查询已购订单，用于补偿漏单
-        val hasCandidatePurchase = suspendingHasCandidatePurchase(productId, productType)
+        val (hasCandidatePurchase, _) = suspendingHasCandidatePurchase(productId, productType)
         // 本地缓存里存在一条包含这个商品 id 的 Purchase 记录
         val productDetails = suspendingProductDetails(productId, productType)
         // 返回结果
@@ -130,18 +131,18 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * 同时批量对拿到的全部购买记录执行补偿结清逻辑
      * 仅本地判断，最终权益状态以服务器校验结果为准
      */
-    suspend fun suspendingHasCandidatePurchase(productId: String, productType: String): Boolean {
-        var hasCandidatePurchase = false
+    suspend fun suspendingHasCandidatePurchase(productId: String, productType: String): Pair<Boolean, Purchase?> {
+        var candidatePurchase: Purchase? = null
         val purchaseList = suspendingQueryPurchases(productType)
         if (!purchaseList.isNullOrEmpty()) {
             for (purchase in purchaseList) {
                 if (purchase.products.contains(productId)) {
-                    hasCandidatePurchase = true
+                    candidatePurchase = purchase
                 }
-                handlePurchase(purchase)
+                suspendingPurchaseHandle(purchase)
             }
         }
-        return hasCandidatePurchase
+        return (candidatePurchase != null) to candidatePurchase
     }
 
     /**
@@ -191,7 +192,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * 2) PURCHASED = 1：已购买。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
      * 3) PENDING = 2：待处理。用户发起了支付请求、Play 生成订单记录，但钱还没确认到账。典型场景：现金充值、线下付款、运营商代扣这类非即时渠道
      */
-    private suspend fun handlePurchase(purchase: Purchase): Boolean {
+    suspend fun suspendingPurchaseHandle(purchase: Purchase): Boolean {
         // 不是已购买状态直接退出，PENDING / 其他状态不继续往下走 (不要在 PENDING 时做 acknowledge / consume)
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return false
         // 后端订单校验
