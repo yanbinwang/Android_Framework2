@@ -41,6 +41,14 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     init {
         activity.lifecycle.addObserver(this)
         resultJob = activity.lifecycleScope.launch(Main.immediate) {
+            /**
+             * 1) 本次 App 主动 launchPay，用户在 Play 弹窗完成支付 / 取消（你现在主要处理的流程）
+             * 2) 跨设备完成支付：别的手机、网页端买了这个应用内商品，当前 App 在线，Play 会推送更新
+             * 3) 延迟支付（PENDING）后续状态变更：现金、运营商代扣这类，之后资金确认到账，会再抛一次回调
+             * 4) 订阅自动续费、续订、升级降级成功，Play 会推送购买更新
+             * 5) App 冷启动之后，Play 服务主动同步待处理订单（有些版本会在 App 刚起来时推送）
+             * 6) 退款、撤销订单部分场景也可能推送更新**（但退款更可靠还是后端定时校验）
+             */
             GoogleBilling.instance.purchaseFlow.collect { (result, purchases) ->
                 when (result.responseCode) {
                     /**
@@ -50,22 +58,27 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                      */
                     BillingClient.BillingResponseCode.OK -> {
                         if (purchases.isEmpty()) {
-                            handlePayResult(R.string.payFailure, 2)
+                            if (shouldTrigger) handlePayResult(R.string.payFailure, 2)
                         } else {
                             payJob?.cancel()
                             payJob = flow {
+                                // 是否有交集 id
                                 var hasAnyTarget = false
+                                // 所有商品状态是否都回调成功
                                 var allTargetOk = true
+                                // 根据此次支付返回结果循环处理 (类似于 suspendingLoadProductWithPurchaseSync 内部调用 suspendingHasCandidatePurchase)
                                 for (purchase in purchases) {
-                                    // 校验商品的状态
+                                    // 校验商品状态
                                     val purchaseResult = handlePurchase(purchase)
-                                    // 求交集，找两边都存在的 id
+                                    // 获取支付发起时候的 id 和谷歌支付返回的集合里的 id 的交集，找两边都存在的 id
                                     val isTarget = purchase.products.intersect(targetPayIds.toSet()).isNotEmpty()
                                     if (isTarget) {
                                         hasAnyTarget = true
+                                        // 交集存在后，如果其中有一次商品状态获取不成功则整体标记为失败
                                         if (!purchaseResult) allTargetOk = false
                                     }
                                 }
+                                // 如果是主动 launchPay 那 shouldTrigger 一定是 true，此时再判断是否存在交集然后根据商品状态接口是否都成功来决定是否发送广播
                                 if (shouldTrigger && hasAnyTarget) {
                                     if (allTargetOk) {
                                         handlePayResult(R.string.paySuccess, 0)
@@ -75,19 +88,17 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                                 }
                                 emit(Unit)
                             }.withHandling({
-                                handlePayResult(R.string.payFailure, 2)
-                            }, {
-                                targetPayIds.clear()
+                                if (shouldTrigger) handlePayResult(R.string.payFailure, 2)
                             }).launchIn(activity.lifecycleScope)
                         }
                     }
                     // 用户取消
                     BillingClient.BillingResponseCode.USER_CANCELED -> {
-                        handlePayResult(R.string.payCancel, 1)
+                        if (shouldTrigger) handlePayResult(R.string.payCancel, 1)
                     }
                     // 其他错误
                     else -> {
-                        handlePayResult(R.string.payFailure, 2)
+                        if (shouldTrigger) handlePayResult(R.string.payFailure, 2)
                     }
                 }
             }
@@ -236,8 +247,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * 发起支付,传入查询得到的类 queryProductDetails
      */
     fun launchPay(productDetails: ProductDetails, offerToken: String) {
+        R.string.payInitiate.toast()
         targetPayIds = arrayListOf(productDetails.productId)
-        handlePayResult(R.string.payInitiate)
         /**
          * launchBillingFlow 返回的 BillingResult 只是拉起弹窗的结果，返回值不等于支付成功
          *  1) OK：购买弹窗成功弹出来了，用户还没点确认、也没付钱；
@@ -276,8 +287,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     fun launchPay(paramsList: List<BillingFlowParams.ProductDetailsParams>, targetIdList: ArrayList<String>) {
+        R.string.payInitiate.toast()
         targetPayIds = ArrayList(targetIdList)
-        handlePayResult(R.string.payInitiate)
         val result = GoogleBilling.instance.launchBillingFlow(activity, paramsList)
         if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
             handlePayResult(R.string.payFailure, 2)
@@ -295,8 +306,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * 统一处理支付结果
      */
     private fun handlePayResult(resId: Int, type: Int = -1) {
+        targetPayIds.clear()
         resId.toast()
-        if (0 > type) targetPayIds.clear()
         when (type) {
             0 -> EVENT_PAY_SUCCESS.post()
             1 -> EVENT_PAY_CANCEL.post()
