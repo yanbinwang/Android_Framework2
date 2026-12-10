@@ -337,8 +337,8 @@ fun View?.paddingLtrb(): IntArray {
 
 /**
  * 调整view大小
- * @param width  可使用MATCH_PARENT和WRAP_CONTENT，传null或者不传为不变
- * @param height 可使用MATCH_PARENT和WRAP_CONTENT，传null或者不传为不变
+ * @param width  可使用 MATCH_PARENT 和 WRAP_CONTENT，传 null 或者不传为不变
+ * @param height 可使用 MATCH_PARENT 和 WRAP_CONTENT，传 null 或者不传为不变
  */
 fun View?.size(width: Int? = null, height: Int? = null) {
     if (this == null) return
@@ -349,7 +349,7 @@ fun View?.size(width: Int? = null, height: Int? = null) {
 }
 
 /**
- * view的weight（仅在LinearLayout下生效）
+ * view 的 weight（仅在 LinearLayout 下生效）
  */
 var View?.weight: Float
     get() {
@@ -361,7 +361,7 @@ var View?.weight: Float
     }
 
 /**
- * view的horizontalWeight（仅在ConstraintLayout下生效）
+ * view 的 horizontalWeight（仅在 ConstraintLayout 下生效）
  */
 var View?.horizontalWeight: Float
     get() {
@@ -373,7 +373,7 @@ var View?.horizontalWeight: Float
     }
 
 /**
- * view的verticalWeight（仅在ConstraintLayout下生效）
+ * view 的 verticalWeight（仅在 ConstraintLayout 下生效）
  */
 var View?.verticalWeight: Float
     get() {
@@ -385,7 +385,7 @@ var View?.verticalWeight: Float
     }
 
 /**
- * 设置layoutGravity，只对LinearLayout和FrameLayout有效，有需要则自行添加其他view
+ * 设置 layoutGravity，只对LinearLayout和FrameLayout有效，有需要则自行添加其他view
  */
 var View?.layoutGravity: Int
     get() {
@@ -520,23 +520,57 @@ fun View?.getScreenLocation(): IntArray {
 }
 
 /**
- * 开启软键盘
- * 某些页面底部需要有留言版
+ * 切换软键盘 [原 openDecor]
+ * 先给当前 View 请求焦点，再调用 toggleSoftInput 做键盘切换（有则收起、无则弹出）
+ * 注意：
+ * 1) toggleSoftInput 状态不可控；HIDE_NOT_ALWAYS 标记废弃，API36+ 该 flag 不再生效
+ * 2) 内部 context 强转 AppCompatActivity，View 的 context 非 Activity 时会拿到 null
+ * 3) 仅保留给历史留言板这类“点击来回切换”场景，新增业务不要使用
  */
-fun View?.openDecor() {
+fun View?.toggleSoftInputWithFocus() {
     if (this == null) return
     focus()
-    val inputMethodManager = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
-    inputMethodManager?.toggleSoftInput(0, InputMethodManager.HIDE_NOT_ALWAYS)
+    val imm = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.toggleSoftInput(0, InputMethodManager.HIDE_NOT_ALWAYS)
 }
 
 /**
- * 关闭软键盘
+ * 显式唤起软键盘 [原 showSoftKeyboard]
+ * 仅执行 showSoftInput，不会自动申请焦点；view 未获取焦点时大概率无效
+ * 注意：
+ * 1) 第二个参数 0 对应旧 SHOW_IMPLICIT，新版标记废弃，作为兼容兜底保留
+ * 2) view 必须已经 attached 到窗口，否则可能不生效
+ * 3) 想要稳定弹出：调用前先 requestFocus，必要时套 post
  */
-fun View?.closeDecor() {
+fun View?.showSoftInputRequireFocus() {
     if (this == null) return
-    val inputMethodManager = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
-    inputMethodManager?.hideSoftInputFromWindow(windowToken, 0)
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.showSoftInput(this, 0)
+}
+
+/**
+ * 存量：以当前 View 的 windowToken 收起软键盘 [原 closeDecor]
+ * 注意：
+ * 1) 依赖 view 已经 attach 到窗口，windowToken 有效；已脱离窗口时无效
+ * 2) 内部获取系统服务时使用 AppCompatActivity 常量，View 上下文非 Activity 时可能获取不到 IMM
+ * 3) 第二个参数传 0，避开废弃的 HIDE_NOT_ALWAYS
+ */
+fun View?.hideSoftInputByViewToken() {
+    if (this == null) return
+    val imm = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.hideSoftInputFromWindow(windowToken, 0)
+}
+
+/**
+ * 存量兼容版：收起软键盘 [原 hideSoftKeyboard]
+ * 注意：
+ * 1) 使用 HIDE_NOT_ALWAYS，该 flag 已废弃，API36+ 不再生效
+ * 2) 仅保留给历史老调用，新增代码不要使用
+ */
+fun View?.hideSoftInputDeprecatedFlag() {
+    if (this == null) return
+    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.hideSoftInputFromWindow(windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
 }
 
 /**

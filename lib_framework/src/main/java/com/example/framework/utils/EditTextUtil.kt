@@ -8,186 +8,95 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.method.DigitsKeyListener
 import android.view.View
-import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import com.example.framework.utils.EditTextUtil.isChinese
-import com.example.framework.utils.EditTextUtil.isNonEmojiCharacter
-import com.example.framework.utils.function.doOnDestroy
-import com.example.framework.utils.function.value.execute
 import com.example.framework.utils.function.value.numberCompareTo
 import com.example.framework.utils.function.value.orZero
-import com.example.framework.utils.function.view.addFilter
-import com.example.framework.utils.function.view.blackListLimit
 import com.example.framework.utils.function.view.decimalLimit
-import com.example.framework.utils.function.view.getLifecycleOwner
-import com.example.framework.utils.function.view.removeFilter
 import com.example.framework.utils.function.view.text
-import com.example.framework.utils.function.view.whiteListLimit
 import java.lang.ref.WeakReference
 
 // <editor-fold defaultstate="collapsed" desc="工具类方法">
-object EditTextUtil {
+/**
+ * 判断字符是否属于 CJK 相关字符，排除预定义的一批中文标点
+ * 注意：包含 CJK 统一汉字、兼容汉字、扩展 A，以及部分符号区块；不是严格“仅汉字”判断
+ */
+private val excludedCjkPunct = charArrayOf(
+    '」', '，', '。', '？', '…', '：', '～', '【', '＃', '、', '％',
+    '＊', '＆', '＄', '（', '‘', '’', '“', '”', '『', '〔', '｛',
+    '【', '￥', '￡', '‖', '〖', '《', '「', '》', '〗', '】', '｝',
+    '〕', '』', '”', '）', '！', '；', '—')
 
-    /**
-     * 设置文本框自动四位加一个空格（手机号格式）
-     * 注意：getText会包含空格，需手动replace(" ", "")
-     */
-    fun setPhoneSpace(target: EditText) {
-        // 移除所有长度限制Filter（避免重复/冲突）
-        target.removeFilter { it is InputFilter.LengthFilter }
-        // 13位长度限制（手机号纯数字最大13位）
-        target.addFilter(InputFilter.LengthFilter(13))
-        // 设置输入类型（优先用TYPE_CLASS_PHONE，适配手机号键盘）
-        target.inputType = InputType.TYPE_CLASS_PHONE
-        // 创建并添加空格格式化监听（弱引用+生命周期管理）
-        val watcher = SpaceTextWatcher(WeakReference(target))
-        target.addTextChangedListener(watcher)
-        // 生命周期绑定：页面销毁时移除监听
-        target.getLifecycleOwner()?.lifecycle?.doOnDestroy {
-            // 避免空指针 + 重复移除
-            if (target.isAttachedToWindow) {
-                target.removeTextChangedListener(watcher)
-            }
-        }
+fun isCjkCharExcludeCustomPunct(c: Char): Boolean {
+    for (param in excludedCjkPunct) {
+        if (param == c) return false
     }
+    val ub = Character.UnicodeBlock.of(c)
+    return ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
+            || ub === Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
+            || ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
+            || ub === Character.UnicodeBlock.GENERAL_PUNCTUATION
+            || ub === Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
+            || ub === Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
+}
 
-    /**
-     * 限制输入内容仅为指定字符（白名单）
-     * @param target 目标EditText
-     * @param allowed 允许输入的字符数组（如："0123456789.".toCharArray()）
-     */
-    fun setWhiteListLimit(target: EditText, allowed: String) {
-        target.whiteListLimit(allowed.toCharArray())
-    }
-
-    /**
-     * 限制输入内容排除指定字符（黑名单）
-     * @param target 目标EditText
-     * @param disallowed 禁止输入的字符数组
-     */
-    fun setBlackListLimit(target: EditText, disallowed: String) {
-        target.blackListLimit(disallowed.toCharArray())
-    }
-
-    /**
-     * 判断一个字符「是不是非Emoji」
-     */
-    fun isNonEmojiCharacter(codePoint: Char): Boolean {
-        return codePoint.code == 0x0 || codePoint.code == 0x9 || codePoint.code == 0xA || codePoint.code == 0xD
-                || codePoint.code in 0x20..0xD7FF || codePoint.code in 0xE000..0xFFFD
-                || codePoint.code in 0x10000..0x10FFFF
-    }
-
-    /**
-     * 判定输入汉字是否是中文
-     */
-    private var chineseParam = charArrayOf(
-        '」', '，', '。', '？', '…', '：', '～', '【', '＃', '、', '％',
-        '＊', '＆', '＄', '（', '‘', '’', '“', '”', '『', '〔', '｛',
-        '【', '￥', '￡', '‖', '〖', '《', '「', '》', '〗', '】', '｝',
-        '〕', '』', '”', '）', '！', '；', '—')
-
-    fun isChinese(c: Char): Boolean {
-        for (param in chineseParam) {
-            if (param == c) {
-                return false
-            }
-        }
-        val ub = Character.UnicodeBlock.of(c)
-        return ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
-                || ub === Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
-                || ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
-                || ub === Character.UnicodeBlock.GENERAL_PUNCTUATION
-                || ub === Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
-                || ub === Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
-    }
-
-    /**
-     * 设置输出格式
-     */
-    fun setInputType(target: EditText?, inputType: Int) = target?.execute {
-        when (inputType) {
-            // text
-            0 -> setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL)
-            // textPassword
-            1 -> setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-            // phone
-            2 -> setInputType(InputType.TYPE_CLASS_PHONE)
-            // number
-            3 -> setInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_NORMAL)
-            // rate,numberDecimal
-            9, 4 -> setInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-            // email
-            5 -> setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-            // idcard,textVisiblePassword
-            8, 6 -> setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
-            // money
-            7 -> setInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED)
-            // text
-            else -> setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL)
-        }
-    }
-
-    /**
-     * 设置按键格式
-     */
-    fun setImeOptions(target: EditText, imeOptions: Int) = target.execute {
-        when (imeOptions) {
-            0 -> setImeOptions(EditorInfo.IME_ACTION_DONE)
-            1 -> setImeOptions(EditorInfo.IME_ACTION_GO)
-            2 -> setImeOptions(EditorInfo.IME_ACTION_NEXT)
-            3 -> setImeOptions(EditorInfo.IME_ACTION_NONE)
-            4 -> setImeOptions(EditorInfo.IME_ACTION_PREVIOUS)
-            5 -> setImeOptions(EditorInfo.IME_ACTION_SEARCH)
-            6 -> setImeOptions(EditorInfo.IME_ACTION_SEND)
-            7 -> setImeOptions(EditorInfo.IME_ACTION_UNSPECIFIED)
-            else -> setImeOptions(EditorInfo.IME_ACTION_DONE)
-        }
-    }
+/**
+ * 判断字符码点处于 Unicode 合法字符区间
+ * 注意：该方法不能用来过滤 Emoji，大量 Emoji 本身属于合法 Unicode 字符
+ */
+fun isValidUnicodeCodePoint(codePoint: Char): Boolean {
+    return codePoint.code == 0x0 || codePoint.code == 0x9 || codePoint.code == 0xA || codePoint.code == 0xD
+            || codePoint.code in 0x20..0xD7FF || codePoint.code in 0xE000..0xFFFD
+            || codePoint.code in 0x10000..0x10FFFF
 }
 // </editor-fold>
 
 // <editor-fold defaultstate="collapsed" desc="输入监听">
 /**
- * 用于输入框失去焦点时自动根据输入框内的值吸附最大最小值(处在范围内的值不会改变/默认大小和小数位数不做限制)
+ * 数值范围钳位：失焦自动吸附到 [minValue, maxValue] 区间
+ * 注意：
+ * 1) init 会覆盖 inputType 为带符号小数数字；会覆盖原有 onFocusChangeListener
+ * 2) 空文本会按 numberCompareTo 规则判定，小于 min 时自动填充 min
+ * 3) 依赖外部扩展：text()、numberCompareTo()、decimalLimit()
+ * 4) 不自动解绑焦点监听，业务不再使用时注意生命周期
  */
-class RangeLimit(private val view: WeakReference<EditText>?, hasAuto: Boolean = true) {
-    private var min: String? = null
-    private var max: String? = null
-    private val editText get() = view?.get()
+class RangeLimit(private val editTextRef: WeakReference<EditText>?, autoClampOnLoseFocus: Boolean = true) {
+    private var minValue: String? = null
+    private var maxValue: String? = null
+    private val editText get() = editTextRef?.get()
 
     init {
         editText?.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
         editText?.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus && hasAuto) {
-                getText()
+            if (!hasFocus && autoClampOnLoseFocus) {
+                clampAndGet()
             }
         }
     }
 
     /**
-     * 设置输入范围和小数位数限制
-     * @param min 最小值，可为 null
-     * @param max 最大值，可为 null
-     * @param digits 小数位数限制，-1 表示不限制
+     * 设置范围与小数位数限制
+     * @param minValue 最小值，null 代表不限制下限
+     * @param maxValue 最大值，null 代表不限制上限
+     * @param digits 小数位数；-1 = 不追加小数限制
      */
-    fun setRange(min: String? = null, max: String? = null, digits: Int? = -1) {
-        this.min = min
-        this.max = max
+    fun setRange(minValue: String? = null, maxValue: String? = null, digits: Int? = -1) {
+        this.minValue = minValue
+        this.maxValue = maxValue
         if (digits != -1) {
             editText?.decimalLimit(digits.orZero)
         }
     }
 
     /**
-     * 获取符合范围要求的输入值
-     * @return 符合范围要求的输入值
+     * 校验当前值，超出范围则修正并回写输入框，返回合规字符串
+     * @return 落在区间内的结果
      */
-    fun getText(): String {
+    fun clampAndGet(): String {
         val currentText = editText.text()
-        val resultText = when (numberCompare()) {
-            -1 -> min.orEmpty()
-            1 -> max.orEmpty()
+        val compareResult = compareAgainstRange()
+        val resultText = when (compareResult) {
+            -1 -> minValue.orEmpty()
+            1 -> maxValue.orEmpty()
             else -> currentText
         }
         if (resultText != currentText) {
@@ -197,15 +106,15 @@ class RangeLimit(private val view: WeakReference<EditText>?, hasAuto: Boolean = 
     }
 
     /**
-     * 获取当前输入值的范围状态
-     * @return -1 表示小于最小值，0 表示正常，1 表示大于最大值
+     * 对比当前文本和区间
+     * @return -1：小于下限，0：正常，1：大于上限
      */
-    private fun numberCompare(): Int {
+    private fun compareAgainstRange(): Int {
         val text = editText.text()
-        if (!min.isNullOrEmpty() && text.numberCompareTo(min) == -1) {
+        if (!minValue.isNullOrEmpty() && text.numberCompareTo(minValue) == -1) {
             return -1
         }
-        if (!max.isNullOrEmpty() && text.numberCompareTo(max) == 1) {
+        if (!maxValue.isNullOrEmpty() && text.numberCompareTo(maxValue) == 1) {
             return 1
         }
         return 0
@@ -215,12 +124,12 @@ class RangeLimit(private val view: WeakReference<EditText>?, hasAuto: Boolean = 
 
 /**
  * 类银行卡4位插入一空格监听
- * @param mDesTxt 目标输入框
+ * @param mRefView 目标输入框
  * @param mOffset 偏移量(几位插入一空格)，默认4位
  */
-class SpaceTextWatcher @JvmOverloads constructor(private val view: WeakReference<EditText>?, private val mOffset: Int = DEFAULT_OFFSET) : TextWatcher {
+class SpaceTextWatcher @JvmOverloads constructor(private val mRefView: WeakReference<EditText>?, private val mOffset: Int = DEFAULT_OFFSET) : TextWatcher {
     // 获取输入框
-    private val mDesTxt get() = view?.get()
+    private val mDesTxt get() = mRefView?.get()
     // 改变之前的文本长度
     private var mBeforeTextLength = 0
     // 改变之后的文本长度
@@ -490,7 +399,7 @@ class NoEmojiFilter : InputFilter {
         // 遍历有效范围，只保留非Emoji字符
         for (i in actualStart until actualEnd) {
             val char = safeSource[i]
-            if (isNonEmojiCharacter(char)) {
+            if (isValidUnicodeCodePoint(char)) {
                 sb.append(char)
             }
         }
@@ -514,7 +423,7 @@ class ChineseCharFilter : InputFilter {
         for (i in actualStart until actualEnd) {
             val char = safeSource[i]
             // 保留合法字符：中文、字母、数字、下划线（和你原逻辑一模一样）
-            if (isChinese(char) || Character.isLetterOrDigit(char) || char == '_') {
+            if (isCjkCharExcludeCustomPunct(char) || Character.isLetterOrDigit(char) || char == '_') {
                 sb.append(char)
             }
         }
@@ -526,9 +435,9 @@ class ChineseCharFilter : InputFilter {
 /**
  * 数值限制筛选器
  */
-class NumberLimitFilter(private val maxInteger: Int, private val maxDecimal: Int) : InputFilter {
+class NumberLimitFilter(private val maxValue: Int, private val maxDecimal: Int) : InputFilter {
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence {
-        val safeSource = source ?: "" // 空安全兜底
+        val safeSource = source ?: ""
         if (safeSource == "." && dest.toString().isEmpty()) {
             return if (maxDecimal == 0) {
                 "0"
@@ -540,7 +449,7 @@ class NumberLimitFilter(private val maxInteger: Int, private val maxDecimal: Int
             val index = dest.toString().indexOf(".")
             val length1 = dest.toString().substring(0, index).length
             val length2 = dest.toString().substring(index).length
-            if (length1 >= maxInteger && dstart < index) {
+            if (length1 >= maxValue && dstart < index) {
                 return ""
             }
             if (length2 >= maxDecimal + 1 && dstart > index) {
@@ -550,7 +459,7 @@ class NumberLimitFilter(private val maxInteger: Int, private val maxDecimal: Int
             val length1 = dest.toString().length
             if (maxDecimal == 0 && source == ".") {
                 return ""
-            } else if ((length1 >= maxInteger) and (source != ".")) {
+            } else if ((length1 >= maxValue) and (source != ".")) {
                 return ""
             }
         }
@@ -560,23 +469,23 @@ class NumberLimitFilter(private val maxInteger: Int, private val maxDecimal: Int
 
 /**
  *  代码实例：
- *   val filters = arrayOf<InputFilter>(DecimalInputFilter())
- *   it.filters = filters
+ *  val filters = arrayOf<InputFilter>(DecimalInputFilter())
+ *  it.filters = filters
  *
- *   <EditText
- *      android:id="@+id/et_integral"
- *      android:layout_width="0dp"
- *      android:layout_height="match_parent"
- *      android:layout_weight="1"
- *      android:background="@null"
- *      android:ellipsize="end"
- *      android:hint="请输入积分充值数额"
- *      android:inputType="numberDecimal"
- *      android:lines="1"
- *      android:textColor="@color/textPrimary"
- *      android:textColorHint="@color/textHint"
- *      android:textSize="30mm"
- *      android:textStyle="bold" />
+ *  <EditText
+ *     android:id="@+id/et_integral"
+ *     android:layout_width="0dp"
+ *     android:layout_height="match_parent"
+ *     android:layout_weight="1"
+ *     android:background="@null"
+ *     android:ellipsize="end"
+ *     android:hint="请输入积分充值数额"
+ *     android:inputType="numberDecimal"
+ *     android:lines="1"
+ *     android:textColor="@color/textPrimary"
+ *     android:textColorHint="@color/textHint"
+ *     android:textSize="30mm"
+ *     android:textStyle="bold" />
  */
 class DecimalInputFilter(private val decimalPoint: Int = 2) : InputFilter {
     private val point = "."
