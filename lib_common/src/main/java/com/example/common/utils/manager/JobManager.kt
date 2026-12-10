@@ -19,26 +19,6 @@ class JobManager(observer: LifecycleOwner) {
         }
     }
 
-//    companion object {
-//
-//        /**
-//         * 内联函数，接收一个 Lambda 表达式
-//         */
-//        inline fun <T> withCallerMethodName(block: (String) -> T): T {
-//            // 获取当前堆栈跟踪
-//            val stackTrace = Thread.currentThread().stackTrace
-//            // 通常，withCallerMethodName 本身会在堆栈中，我们需要获取调用它的方法
-//            // 索引 2 通常对应调用 withCallerMethodName 的方法
-//            val callerMethodName = if (stackTrace.size > 2) {
-//                stackTrace[2].methodName
-//            } else {
-//                ""
-//            }
-//            // 执行 Lambda 表达式，并将调用者方法名作为参数传入
-//            return block(callerMethodName)
-//        }
-//    }
-
     /**
      * 管理协程 Job 的方法
      * key: String = getCallerMethodName()
