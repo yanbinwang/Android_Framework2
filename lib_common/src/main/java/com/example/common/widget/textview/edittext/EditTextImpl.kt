@@ -14,11 +14,11 @@ import com.example.framework.utils.function.view.add
 import com.example.framework.utils.function.view.clear
 import com.example.framework.utils.function.view.divide
 import com.example.framework.utils.function.view.getNumber
-import com.example.framework.utils.function.view.hideKeyboard
+import com.example.framework.utils.function.view.hideIme
 import com.example.framework.utils.function.view.isZero
 import com.example.framework.utils.function.view.multiply
 import com.example.framework.utils.function.view.onDone
-import com.example.framework.utils.function.view.showInput
+import com.example.framework.utils.function.view.showIme
 import com.example.framework.utils.function.view.subtract
 import java.math.RoundingMode
 
@@ -226,22 +226,22 @@ interface EditTextImpl {
 
     fun ClearEditText?.showInput(observer: LifecycleOwner) {
         if (this == null) return
-        editText.showInput(observer)
+        editText.showIme(observer)
     }
 
     fun PasswordEditText?.showInput(observer: LifecycleOwner) {
         if (this == null) return
-        editText.showInput(observer)
+        editText.showIme(observer)
     }
 
     fun ClearEditText?.hideKeyboard() {
         if (this == null) return
-        editText.hideKeyboard()
+        editText.hideIme()
     }
 
     fun PasswordEditText?.hideKeyboard() {
         if (this == null) return
-        editText.hideKeyboard()
+        editText.hideIme()
     }
 
     fun ClearEditText?.onDone(listener: () -> Unit) {

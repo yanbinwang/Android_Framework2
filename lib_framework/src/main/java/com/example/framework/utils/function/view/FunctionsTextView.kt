@@ -238,9 +238,9 @@ fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, 
 }
 
 /**
- * 某些特殊布局如一个输入框最后测有个textview，然后输入框内容又是居中的
- * 通常外层会套一个Framelayout，然后把textview绘制在右侧，但是边距显示会很不正常，
- * 调用当前构造函数修整这种畸形效果,绘制时设置edittext宽度match，textview居左右侧都可以
+ * 某些特殊布局如一个输入框最后测有个 TextView，然后输入框内容又是居中的
+ * 通常外层会套一个 FrameLayout，然后把 TextView 绘制在右侧，但是边距显示会很不正常
+ * 调用当前构造函数修整这种畸形效果,绘制时设置 EditText 宽度 match，TextView 居左右侧都可以
  */
 fun TextView?.fixDistance(editText: EditText?) {
     if (this == null || editText == null) return
@@ -304,7 +304,7 @@ fun TextView?.matchText() {
 }
 
 /**
- * 获取textview文字占据的行数 (代码中在设置了text后调取 需要注意如果在list列表的话，数据不宜过多，会造成卡顿)
+ * 获取 TextView 文字占据的行数 (代码中在设置了 text 后调取 需要注意如果在 list 列表的话，数据不宜过多，会造成卡顿)
  * xml中设置属性：
  * android:ellipsize="end"
  * android:maxLines="2"
@@ -329,7 +329,7 @@ inline fun TextView?.getEllipsisCount(crossinline listener: (ellipsisCount: Int)
 }
 
 /**
- * 如果textview文字带有链接跳转，直接使用此构造函数
+ * 如果 TextView 文字带有链接跳转，直接使用此构造函数
  */
 fun TextView?.setSpannable(spannable: Spannable) {
     this ?: return
@@ -403,7 +403,7 @@ fun EditText?.onDone(listener: () -> Unit) {
     setOnEditorActionListener { _, id, _ ->
         if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_UNSPECIFIED || id == EditorInfo.IME_ACTION_DONE) {
             listener()
-            hideKeyboard()
+            hideIme()
             return@setOnEditorActionListener true
         }
         return@setOnEditorActionListener false
@@ -425,7 +425,7 @@ fun EditText?.onDone(listener: () -> Unit) {
  *
  *     fun showInput() {
  *         show()
- *         mBinding?.etContent.showInput()
+ *         mBinding?.etContent.showIme()
  *     }
  *
  *     fun setOnInputListener(listener: ((text: String) -> Unit)) {
@@ -441,20 +441,20 @@ fun EditText?.onDone(listener: () -> Unit) {
  *     <item name="android:backgroundDimEnabled">false</item>
  * </style>
  */
-fun EditText?.showInput(observer: LifecycleOwner) {
+fun EditText?.showIme(observer: LifecycleOwner) {
     this ?: return
     focus()
     observer.schedule({
-        showSoftInputRequireFocus()
+        showImeRequireFocus()
     }, 200)
 }
 
 /**
  * 隐藏软键盘
  */
-fun EditText?.hideKeyboard() {
+fun EditText?.hideIme() {
     this ?: return
-    hideSoftInputDeprecatedFlag()
+    hideImeDeprecatedFlag()
     clearFocus()
 }
 
@@ -464,7 +464,7 @@ fun EditText?.hideKeyboard() {
 fun EditText?.clear() {
     this ?: return
     setText("")
-    hideKeyboard()
+    hideIme()
 }
 
 /**
@@ -790,7 +790,7 @@ fun RadioButton?.checked(checked: Boolean) {
 fun RadioGroup?.checkedIndex(): Int {
     this ?: return 0
     var ids = 0
-    for (index in 0 until childCount.orZero) {
+    for (index in 0 until childCount) {
         if (button(index)?.isChecked.orFalse) {
             ids = index
             break
@@ -819,7 +819,7 @@ fun ConstraintLayout?.checked(index: Int, checked: Boolean) {
 fun ConstraintLayout?.checkedIndex(): Int {
     this ?: return 0
     var ids = 0
-    for (index in 0 until childCount.orZero) {
+    for (index in 0 until childCount) {
         if (button(index)?.isChecked.orFalse) {
             ids = index
             break
@@ -830,7 +830,7 @@ fun ConstraintLayout?.checkedIndex(): Int {
 
 fun ConstraintLayout?.setOnCheckedChangeListener(listener: (index: Int) -> Unit = {}) {
     this ?: return
-    for (index in 0 until childCount.orZero) {
+    for (index in 0 until childCount) {
         button(index)?.click {
             checked(index, true)
             listener.invoke(index)
