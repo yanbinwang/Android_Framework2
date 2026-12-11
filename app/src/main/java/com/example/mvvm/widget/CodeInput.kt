@@ -21,7 +21,7 @@ import com.example.framework.utils.function.view.inputType
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.maxLimit
 import com.example.framework.utils.function.view.paddingAll
-import com.example.framework.utils.function.view.showInput
+import com.example.framework.utils.function.view.showIme
 import com.example.framework.utils.function.view.size
 import com.example.mvvm.R
 
@@ -181,7 +181,7 @@ class CodeInput @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     fun focusNow(owner: LifecycleOwner) {
         doOnceAfterLayout {
             (getChildAt(0) as? EditText)?.let {
-                it.showInput(owner)
+                it.showIme(owner)
                 it.requestFocus()
             }
         }
