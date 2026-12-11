@@ -1,5 +1,6 @@
 package com.example.framework.utils
 
+import android.os.Build
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -13,42 +14,8 @@ import com.example.framework.utils.function.value.numberCompareTo
 import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.view.decimalLimit
 import com.example.framework.utils.function.view.text
+import com.vdurmont.emoji.EmojiManager
 import java.lang.ref.WeakReference
-
-// <editor-fold defaultstate="collapsed" desc="工具类方法">
-/**
- * 判断字符是否属于 CJK 相关字符，排除预定义的一批中文标点
- * 注意：包含 CJK 统一汉字、兼容汉字、扩展 A，以及部分符号区块；不是严格“仅汉字”判断
- */
-private val excludedCjkPunct = charArrayOf(
-    '」', '，', '。', '？', '…', '：', '～', '【', '＃', '、', '％',
-    '＊', '＆', '＄', '（', '‘', '’', '“', '”', '『', '〔', '｛',
-    '【', '￥', '￡', '‖', '〖', '《', '「', '》', '〗', '】', '｝',
-    '〕', '』', '”', '）', '！', '；', '—')
-
-fun isCjkCharExcludeCustomPunct(c: Char): Boolean {
-    for (param in excludedCjkPunct) {
-        if (param == c) return false
-    }
-    val ub = Character.UnicodeBlock.of(c)
-    return ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
-            || ub === Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
-            || ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
-            || ub === Character.UnicodeBlock.GENERAL_PUNCTUATION
-            || ub === Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
-            || ub === Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
-}
-
-/**
- * 判断字符码点处于 Unicode 合法字符区间
- * 注意：该方法不能用来过滤 Emoji，大量 Emoji 本身属于合法 Unicode 字符
- */
-fun isValidUnicodeCodePoint(codePoint: Char): Boolean {
-    return codePoint.code == 0x0 || codePoint.code == 0x9 || codePoint.code == 0xA || codePoint.code == 0xD
-            || codePoint.code in 0x20..0xD7FF || codePoint.code in 0xE000..0xFFFD
-            || codePoint.code in 0x10000..0x10FFFF
-}
-// </editor-fold>
 
 // <editor-fold defaultstate="collapsed" desc="输入监听">
 /**
@@ -123,39 +90,39 @@ class RangeLimit(private val editTextRef: WeakReference<EditText>?, autoClampOnL
 }
 
 /**
- * 类银行卡4位插入一空格监听
- * @param mRefView 目标输入框
- * @param mOffset 偏移量(几位插入一空格)，默认4位
+ * 银行卡/号码 每 N 位自动插入空格 TextWatcher
+ * @param viewRef 目标输入框弱引用
+ * @param offset 几位插入一个空格，默认 4
  */
-class SpaceTextWatcher @JvmOverloads constructor(private val mRefView: WeakReference<EditText>?, private val mOffset: Int = DEFAULT_OFFSET) : TextWatcher {
-    // 获取输入框
-    private val mDesTxt get() = mRefView?.get()
+class SpaceTextWatcher @JvmOverloads constructor(private val viewRef: WeakReference<EditText>?, private val offset: Int = DEFAULT_OFFSET) : TextWatcher {
     // 改变之前的文本长度
-    private var mBeforeTextLength = 0
+    private var beforeTextLength = 0
     // 改变之后的文本长度
-    private var mOnTextLength = 0
+    private var afterTextLength = 0
     // 改变之前去除空格的文本长度
-    private var mBeforeNumTxtLength = 0
+    private var beforePureNumberLength = 0
     // 改变之后去除空格的文本长度
-    private var mNumTxtLength = 0
+    private var afterPureNumberLength = 0
     // 目标光标的位置
-    private var mLocation = 0
+    private var cursorPosition = 0
     // 之前光标的位置(可判断用户是否做删除操作)
-    private var mBeforeLocation = 0
+    private var beforeCursorPosition = 0
     // 改变前有多少空格
-    private var mBeforeSpaceNum = 0
+    private var beforeSpaceCount = 0
     // 被覆盖的空格数
-    private var mOverrideSpaceNum = 0
+    private var coveredSpaceCount = 0
     // 复制的字符数(不包括空格)
-    private var mPasteNum = 0
-    // 记录目标字符串
-    private val mBuffer = StringBuffer()
+    private var pasteCharCount = 0
     // 是否选中空格覆盖
-    private var isOverrideSpace = false
+    private var isCoverSpace = false
     // 是否是粘贴(此粘贴非彼粘贴)
     private var isPaste = false
     // 是否需要进行格式化字符串操作
-    private var isChanged = false
+    private var needFormat = false
+    // 记录目标字符串
+    private val buffer = StringBuffer()
+    // 获取输入框
+    private val editText get() = viewRef?.get()
 
     companion object {
         // 默认4位插入空格
@@ -176,97 +143,97 @@ class SpaceTextWatcher @JvmOverloads constructor(private val mRefView: WeakRefer
     }
 
     init {
-        if (mDesTxt?.inputType == InputType.TYPE_CLASS_NUMBER || mDesTxt?.inputType == InputType.TYPE_CLASS_PHONE || mDesTxt?.inputType == InputType.TYPE_CLASS_TEXT) {
-            mDesTxt?.inputType = InputType.TYPE_CLASS_TEXT
+        if (editText?.inputType == InputType.TYPE_CLASS_NUMBER || editText?.inputType == InputType.TYPE_CLASS_PHONE || editText?.inputType == InputType.TYPE_CLASS_TEXT) {
+            editText?.inputType = InputType.TYPE_CLASS_TEXT
             // 当InputType为Number时，手动设置我们的Listener
-            mDesTxt?.keyListener = object : DigitsKeyListener() {
+            editText?.keyListener = object : DigitsKeyListener() {
                 private val mAccepted = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', SPACE_CHAR)
 
                 override fun getAcceptedChars(): CharArray {
                     return mAccepted
                 }
             }
-        } else if (mDesTxt?.inputType != InputType.TYPE_CLASS_TEXT) {
+        } else if (editText?.inputType != InputType.TYPE_CLASS_TEXT) {
             // 仅支持Text及Number类型的EditText
             throw IllegalArgumentException("EditText only support TEXT and NUMBER InputType！")
         }
     }
 
     override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
-        mBeforeTextLength = s.length
+        beforeTextLength = s.length
         // 移除所有类型空格，计算纯数字长度
-        mBeforeNumTxtLength = removeAllSpaces(s.toString()).length
+        beforePureNumberLength = removeAllSpaces(s.toString()).length
         // 空安全：selectionEnd为空时默认0
-        mBeforeLocation = mDesTxt?.selectionEnd.orZero
+        beforeCursorPosition = editText?.selectionEnd.orZero
         // 重置缓冲区，避免残留数据
-        if (mBuffer.isNotEmpty()) {
-            mBuffer.delete(0, mBuffer.length)
+        if (buffer.isNotEmpty()) {
+            buffer.delete(0, buffer.length)
         }
         // 统计所有类型空格的数量
-        mBeforeSpaceNum = countAllSpaces(s)
+        beforeSpaceCount = countAllSpaces(s)
     }
 
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
-        mOnTextLength = s.length
+        afterTextLength = s.length
         // 移除所有类型空格，计算纯数字长度
-        mNumTxtLength = removeAllSpaces(s.toString()).length
+        afterPureNumberLength = removeAllSpaces(s.toString()).length
         // 判断是否为粘贴操作（批量输入≥2位且offset≥2）
-        isPaste = mOffset in 2..count
-        mPasteNum = if (isPaste) count else 0
+        isPaste = offset in 2..count
+        pasteCharCount = if (isPaste) count else 0
         // 无需格式化的场景：已触发过格式化/文本过短/无有效变化
-        isChanged = when {
-            isChanged -> {
-                isChanged = false
+        needFormat = when {
+            needFormat -> {
+                needFormat = false
                 false
             }
-            mOnTextLength <= mOffset - 1 -> false
-            mBeforeTextLength == mOnTextLength && mBeforeNumTxtLength == mNumTxtLength -> false
+            afterTextLength <= offset - 1 -> false
+            beforeTextLength == afterTextLength && beforePureNumberLength == afterPureNumberLength -> false
             else -> true
         }
         // 计算是否选中空格覆盖及覆盖数量
-        isOverrideSpace = !(before == 1 && count == 0) && (mBeforeTextLength - mBeforeSpaceNum - before + count != mNumTxtLength)
-        mOverrideSpaceNum = if (isOverrideSpace) {
-            mNumTxtLength - (mBeforeTextLength - mBeforeSpaceNum - before + count)
+        isCoverSpace = !(before == 1 && count == 0) && (beforeTextLength - beforeSpaceCount - before + count != afterPureNumberLength)
+        coveredSpaceCount = if (isCoverSpace) {
+            afterPureNumberLength - (beforeTextLength - beforeSpaceCount - before + count)
         } else {
             0
         }
     }
 
     override fun afterTextChanged(s: Editable) {
-        if (!isChanged || mDesTxt == null) return
+        if (!needFormat || editText == null) return
         // 记录光标位置（空安全兜底）
-        mLocation = mDesTxt?.selectionEnd ?: 0
+        cursorPosition = editText?.selectionEnd ?: 0
         // 移除所有类型的空格，只保留数字
-        mBuffer.append(removeAllSpaces(s.toString()))
-        // 按offset位数插入【标准半角空格】格式化
+        buffer.append(removeAllSpaces(s.toString()))
+        // 按 offset 位数插入【标准半角空格】格式化
         var index = 0
-        var mAfterSpaceNumber = 0
-        while (index < mBuffer.length) {
-            val spacePosition = mOffset * (1 + mAfterSpaceNumber) + mAfterSpaceNumber - 1
+        var addedSpaceCount = 0
+        while (index < buffer.length) {
+            val spacePosition = offset * (1 + addedSpaceCount) + addedSpaceCount - 1
             if (index == spacePosition) {
                 // 只插入标准半角空格
-                mBuffer.insert(index, SPACE_CHAR)
-                mAfterSpaceNumber++
+                buffer.insert(index, SPACE_CHAR)
+                addedSpaceCount++
             }
             index++
         }
         // 修正光标位置（适配粘贴/空格覆盖/删除操作）
         when {
             isPaste -> {
-                mLocation += mPasteNum / mOffset
+                cursorPosition += pasteCharCount / offset
                 isPaste = false
             }
-            isOverrideSpace -> mLocation += mOverrideSpaceNum
-            (mLocation + 1) % (mOffset + 1) == 0 -> {
-                mLocation += if (mBeforeLocation <= mLocation) 1 else -1
+            isCoverSpace -> cursorPosition += coveredSpaceCount
+            (cursorPosition + 1) % (offset + 1) == 0 -> {
+                cursorPosition += if (beforeCursorPosition <= cursorPosition) 1 else -1
             }
         }
         // 替换文本并设置光标（防越界+空安全）
-        val str = mBuffer.toString()
-        mLocation = mLocation.coerceIn(0, str.length)
+        val str = buffer.toString()
+        cursorPosition = cursorPosition.coerceIn(0, str.length)
         s.replace(0, s.length, str)
         try {
-            Selection.setSelection(mDesTxt?.text, mLocation)
+            Selection.setSelection(editText?.text, cursorPosition)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -298,83 +265,95 @@ class SpaceTextWatcher @JvmOverloads constructor(private val mRefView: WeakRefer
      * 重置所有状态变量，避免多次操作后状态残留
      */
     private fun resetState() {
-        mBeforeTextLength = 0
-        mOnTextLength = 0
-        mBeforeNumTxtLength = 0
-        mNumTxtLength = 0
-        mLocation = 0
-        mBeforeLocation = 0
-        mBeforeSpaceNum = 0
-        mOverrideSpaceNum = 0
-        mPasteNum = 0
-        isOverrideSpace = false
+        beforeTextLength = 0
+        afterTextLength = 0
+        beforePureNumberLength = 0
+        afterPureNumberLength = 0
+        cursorPosition = 0
+        beforeCursorPosition = 0
+        beforeSpaceCount = 0
+        coveredSpaceCount = 0
+        pasteCharCount = 0
+        isCoverSpace = false
         isPaste = false
-        isChanged = false
-        mBuffer.delete(0, mBuffer.length)
+        needFormat = false
+        buffer.delete(0, buffer.length)
     }
 
 }
 
 /**
- * 空白字符拦截器（单独封装，便于管理和去重）
+ * 空白字符拦截器，仅过滤新增输入
+ * @param isIncludeExtraSpace true：额外包含全角空格\u3000、不间断空格\u00A0；false：仅 \s
+ * 1) \s 包含：半角空格\u0020、制表符\t、换行\n、回车\r、换页\f
+ * 2) 已有文本不会被自动清理
  */
-class SpaceInputFilter : InputFilter {
+class SpaceInputFilter(private val isIncludeExtraSpace: Boolean = false) : InputFilter {
+
+    companion object {
+        private val ALL_WHITESPACE_REGEX = Regex("[\\s\u3000\u00A0]")
+        private val WHITESPACE_REGEX = Regex("\\s")
+    }
+
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? {
         // 空输入（删除/回退）直接放行
         if (source.isNullOrEmpty()) return null
         // 过滤所有空白字符：半角空格、全角空格、制表符、换行、回车等
-        val filtered = source.toString().replace(Regex("\\s"), "")
+        val regex = if (isIncludeExtraSpace) ALL_WHITESPACE_REGEX else WHITESPACE_REGEX
+        val filtered = source.toString().replace(regex, "")
         // 如果过滤后为空，说明输入的全是空白字符，直接拦截
         return filtered.ifEmpty { "" }
     }
+
 }
 
 /**
- * 字符白名单输入过滤器（可精准判断重复，避免重复添加）
- * @param allowed 允许输入的字符数组（比如数字+空格）
+ * 字符白名单输入过滤器，仅过滤新增输入
+ * @param allowed 允许输入的字符数组
+ * 注意：已有文本不会被自动校验清理
  */
 class WhiteListFilter(private val allowed: CharArray) : InputFilter {
+
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? {
-        // 空安全兜底：source为null直接视为空字符串，避免后续操作NPE
-        val safeSource = source ?: return null  // source=null等价于空输入，直接放行
-        val sb = StringBuilder()
-        // 先限定遍历的上下界，避免越界
-        // 确保start≥0
+        // 空安全兜底：source 为 null 直接视为空字符串，避免后续操作 NPE
+        if (source.isNullOrEmpty()) return null
+        // 限定遍历的上下界，避免越界 (确保 start≥0，end≤source 长度)
         val actualStart = start.coerceAtLeast(0)
-        // 确保end≤source长度
-        val actualEnd = end.coerceAtMost(safeSource.length)
+        val actualEnd = end.coerceAtMost(source.length)
         // 遍历有效范围的字符
+        val sb = StringBuilder()
         for (i in actualStart until actualEnd) {
-            // 此时i一定在[0, safeSource.length)范围内，无越界风险
-            val char = safeSource[i]
+            // 此时i一定在 [0, source.length] 范围内，无越界风险
+            val char = source[i]
             // 只保留白名单内的字符
             if (allowed.contains(char)) {
                 sb.append(char)
             }
         }
-        // 筛选结果处理：空则返回""（禁止输入），非空返回筛选结果
+        // 筛选结果处理：空则返回 ""（禁止输入）非空返回筛选结果
         return sb.toString().takeIf { it.isNotEmpty() } ?: ""
     }
+
 }
 
 /**
- * 字符黑名单输入过滤器（精准去重+空安全+索引安全）
+ * 字符黑名单输入过滤器，仅过滤新增输入
  * @param disallowed 禁止输入的字符数组
+ * 注意：已有文本不会被自动校验清理
  */
 class BlackListFilter(private val disallowed: CharArray) : InputFilter {
+
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? {
-        // 空安全兜底：source为null直接视为空输入，放行（删除/回退操作）
-        val safeSource = source ?: return null
-        val sb = StringBuilder()
-        // 限定遍历范围，避免越界/负数
-        // 起始索引≥0
+        // 空安全兜底：source 为 null 直接视为空输入，放行（删除/回退操作）
+        if (source.isNullOrEmpty()) return null
+        // 限定遍历范围，避免越界/负数 (起始索引 ≥0，结束索引 ≤source 长度)
         val actualStart = start.coerceAtLeast(0)
-        // 结束索引≤source长度
-        val actualEnd = end.coerceAtMost(safeSource.length)
+        val actualEnd = end.coerceAtMost(source.length)
         // 遍历有效范围，排除黑名单字符
+        val sb = StringBuilder()
         for (i in actualStart until actualEnd) {
             // 索引绝对安全，无越界风险
-            val char = safeSource[i]
+            val char = source[i]
             // 只保留「不在黑名单」的字符
             if (!disallowed.contains(char)) {
                 sb.append(char)
@@ -383,59 +362,114 @@ class BlackListFilter(private val disallowed: CharArray) : InputFilter {
         // 结果处理：空则返回""（禁止输入），非空返回筛选结果
         return sb.toString().takeIf { it.isNotEmpty() } ?: ""
     }
+
 }
 
 /**
- * 禁止输入Emoji过滤器（精准去重+空安全+索引安全）
+ * 禁止输入 Emoji 过滤器，仅过滤新增输入
+ * 注意：已有文本不会被自动校验清理
+ * SDK 36+ 使用系统 Character.isEmoji；低版本依赖 emoji-java
  */
 class NoEmojiFilter : InputFilter {
+
+    companion object {
+
+        private fun isEmojiCodePoint(codePoint: Int): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                Character.isEmoji(codePoint)
+            } else {
+                val chars = Character.toChars(codePoint)
+                EmojiManager.isEmoji(String(chars))
+            }
+        }
+
+    }
+
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? {
-        // 空安全兜底：source为null直接放行（删除/回退操作）
-        val safeSource = source ?: return null
-        val sb = StringBuilder()
+        // 空安全兜底：source 为 null 直接放行（删除/回退操作）
+        if (source.isNullOrEmpty()) return null
         // 索引安全：限定遍历范围
         val actualStart = start.coerceAtLeast(0)
-        val actualEnd = end.coerceAtMost(safeSource.length)
-        // 遍历有效范围，只保留非Emoji字符
-        for (i in actualStart until actualEnd) {
-            val char = safeSource[i]
-            if (isValidUnicodeCodePoint(char)) {
-                sb.append(char)
+        val actualEnd = end.coerceAtMost(source.length)
+        // 遍历有效范围，只保留非 Emoji 字符
+        val sb = StringBuilder()
+        var index = actualStart
+        while (index < actualEnd) {
+            val codePoint = Character.codePointAt(source, index)
+            if (!isEmojiCodePoint(codePoint)) {
+                sb.appendCodePoint(codePoint)
             }
+            index += Character.charCount(codePoint)
         }
         // 结果处理：空则返回""（禁止输入），非空返回筛选结果
         return sb.toString().takeIf { it.isNotEmpty() } ?: ""
     }
+
 }
 
 /**
- * 仅允许输入中文/字母/数字/下划线过滤器（精准去重+空安全+索引安全）
+ * 仅允许输入中文、字母、数字、下划线过滤器，仅过滤新增输入
+ * 注意：已有文本不会被自动校验清理
  */
-class ChineseCharFilter : InputFilter {
+class CjkLetterDigitUnderlineFilter : InputFilter {
+
+    companion object {
+        /**
+         * 判断字符是否属于 CJK 相关字符，排除预定义的一批中文标点
+         * 注意：包含 CJK 统一汉字、兼容汉字、扩展 A，以及部分符号区块；不是严格“仅汉字”判断
+         */
+        private val excludedCjkPunct = charArrayOf(
+            '」', '，', '。', '？', '…', '：', '～', '【', '＃', '、', '％',
+            '＊', '＆', '＄', '（', '‘', '’', '“', '”', '『', '〔', '｛',
+            '【', '￥', '￡', '‖', '〖', '《', '「', '》', '〗', '】', '｝',
+            '〕', '』', '”', '）', '！', '；', '—')
+
+        /**
+         * 判断字符是否属于 CJK 相关字符，排除自定义中文标点
+         * 注意：包含 CJK 统一汉字、兼容汉字、扩展 A 以及相关符号区块；不是严格仅汉字判断
+         */
+        private fun isCjkCharSkipCustomPunct(c: Char): Boolean {
+            for (param in excludedCjkPunct) {
+                if (param == c) return false
+            }
+            val ub = Character.UnicodeBlock.of(c)
+            return ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
+                    || ub === Character.UnicodeBlock.CJK_COMPATIBILITY_IDEOGRAPHS
+                    || ub === Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
+                    || ub === Character.UnicodeBlock.GENERAL_PUNCTUATION
+                    || ub === Character.UnicodeBlock.CJK_SYMBOLS_AND_PUNCTUATION
+                    || ub === Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS
+        }
+    }
+
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence? {
-        // 空安全兜底：source为null直接放行（删除/回退操作）
-        val safeSource = source ?: return null
-        val sb = StringBuilder()
+        // 空安全兜底：source 为 null 直接放行（删除/回退操作）
+        if (source.isNullOrEmpty()) return null
         // 索引安全：限定遍历范围，避免越界/负数
         val actualStart = start.coerceAtLeast(0)
-        val actualEnd = end.coerceAtMost(safeSource.length)
+        val actualEnd = end.coerceAtMost(source.length)
         // 遍历有效范围，保留合法字符（和你原有逻辑完全一致）
+        val sb = StringBuilder()
         for (i in actualStart until actualEnd) {
-            val char = safeSource[i]
+            val char = source[i]
             // 保留合法字符：中文、字母、数字、下划线（和你原逻辑一模一样）
-            if (isCjkCharExcludeCustomPunct(char) || Character.isLetterOrDigit(char) || char == '_') {
+            if (isCjkCharSkipCustomPunct(char) || Character.isLetterOrDigit(char) || char == '_') {
                 sb.append(char)
             }
         }
         // 结果处理：空则返回""（禁止输入），非空返回筛选结果
         return sb.toString().takeIf { it.isNotEmpty() } ?: ""
     }
+
 }
 
 /**
- * 数值限制筛选器
+ * 数值输入长度过滤器，仅过滤新增输入
+ * 限制：整数部分最大位数、小数点后最大小数位数
+ * 注意：只控制字符长度，不是限制数字大小；已有文本不会自动校验清理
  */
-class NumberLimitFilter(private val maxValue: Int, private val maxDecimal: Int) : InputFilter {
+class NumberLimitFilter(private val maxIntLength: Int, private val maxDecimal: Int) : InputFilter {
+
     override fun filter(source: CharSequence?, start: Int, end: Int, dest: Spanned?, dstart: Int, dend: Int): CharSequence {
         val safeSource = source ?: ""
         if (safeSource == "." && dest.toString().isEmpty()) {
@@ -449,7 +483,7 @@ class NumberLimitFilter(private val maxValue: Int, private val maxDecimal: Int) 
             val index = dest.toString().indexOf(".")
             val length1 = dest.toString().substring(0, index).length
             val length2 = dest.toString().substring(index).length
-            if (length1 >= maxValue && dstart < index) {
+            if (length1 >= maxIntLength && dstart < index) {
                 return ""
             }
             if (length2 >= maxDecimal + 1 && dstart > index) {
@@ -459,38 +493,43 @@ class NumberLimitFilter(private val maxValue: Int, private val maxDecimal: Int) 
             val length1 = dest.toString().length
             if (maxDecimal == 0 && source == ".") {
                 return ""
-            } else if ((length1 >= maxValue) and (source != ".")) {
+            } else if ((length1 >= maxIntLength) and (source != ".")) {
                 return ""
             }
         }
         return safeSource
     }
+
 }
 
 /**
- *  代码实例：
- *  val filters = arrayOf<InputFilter>(DecimalInputFilter())
- *  it.filters = filters
+ * 小数金额输入过滤器，仅过滤新增输入
+ * 限制：小数点后位数、不能多个小数点、禁止 0 开头非法数字（允许 0.xx）
+ * 注意：已有文本不会自动校验清理
  *
- *  <EditText
- *     android:id="@+id/et_integral"
- *     android:layout_width="0dp"
- *     android:layout_height="match_parent"
- *     android:layout_weight="1"
- *     android:background="@null"
- *     android:ellipsize="end"
- *     android:hint="请输入积分充值数额"
- *     android:inputType="numberDecimal"
- *     android:lines="1"
- *     android:textColor="@color/textPrimary"
- *     android:textColorHint="@color/textHint"
- *     android:textSize="30mm"
- *     android:textStyle="bold" />
+ * 代码实例：
+ * val filters = arrayOf<InputFilter>(DecimalInputFilter())
+ * it.filters = filters
+ *
+ * <EditText
+ *    android:id="@+id/et_integral"
+ *    android:layout_width="0dp"
+ *    android:layout_height="match_parent"
+ *    android:layout_weight="1"
+ *    android:background="@null"
+ *    android:ellipsize="end"
+ *    android:hint="请输入积分充值数额"
+ *    android:inputType="numberDecimal"
+ *    android:lines="1"
+ *    android:textColor="@color/textPrimary"
+ *    android:textColorHint="@color/textHint"
+ *    android:textSize="30mm"
+ *    android:textStyle="bold" />
  */
 class DecimalInputFilter(private val decimalPoint: Int = 2) : InputFilter {
     private val point = "."
     private val zero = "0"
-    private val maxValue by lazy { Int.MAX_VALUE } // 输入的最大金额
+    private val maxValue = Int.MAX_VALUE // 输入的最大金额
 
     /**
      * @param source    新输入的字符串
@@ -508,7 +547,7 @@ class DecimalInputFilter(private val decimalPoint: Int = 2) : InputFilter {
         if (sourceText.isEmpty()) return null
         // 拼接输入后的完整文本（基于最终文本判断，而非光标位置）
         val newText = destText.substring(0, dstart) + sourceText + destText.substring(dend)
-        // 拦截多个小数点（inputType允许输入多个，需要Filter拦截）
+        // 拦截多个小数点（inputType 允许输入多个，需要 Filter 拦截）
         if (newText.split(point).size > 2) {
             return ""
         }
@@ -532,7 +571,7 @@ class DecimalInputFilter(private val decimalPoint: Int = 2) : InputFilter {
             val value = newText.toDouble()
             if (value > maxValue) "" else null
         } catch (_: NumberFormatException) {
-            // 处理123.、.12等非完整数字场景，暂时放行（后续输入会重新校验）
+            // 处理 123.、.12 等非完整数字场景，暂时放行（后续输入会重新校验）
             null
         }
     }

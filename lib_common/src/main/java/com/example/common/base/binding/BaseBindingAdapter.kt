@@ -493,17 +493,17 @@ object BaseBindingAdapter {
      * 是否禁止输入空格
      */
     @JvmStatic
-    @BindingAdapter(value = ["space_limit"])
-    fun bindingEditTextSpaceLimit(view: EditText, spaceLimit: Boolean?) {
+    @BindingAdapter(value = ["space_limit", "include_extra_space"], requireAll = false)
+    fun bindingEditTextSpaceLimit(view: EditText, spaceLimit: Boolean?, isIncludeExtraSpace: Boolean) {
         if (!spaceLimit.orFalse) return
-        view.spaceLimit()
+        view.spaceLimit(isIncludeExtraSpace.orFalse)
     }
 
     @JvmStatic
-    @BindingAdapter(value = ["space_limit"])
-    fun bindingEditTextSpaceLimit(view: ClearEditText, spaceLimit: Boolean?) {
+    @BindingAdapter(value = ["space_limit", "include_extra_space"], requireAll = false)
+    fun bindingEditTextSpaceLimit(view: ClearEditText, spaceLimit: Boolean?, isIncludeExtraSpace: Boolean) {
         if (!spaceLimit.orFalse) return
-        view.editText.spaceLimit()
+        view.editText.spaceLimit(isIncludeExtraSpace.orFalse)
     }
 
     /**

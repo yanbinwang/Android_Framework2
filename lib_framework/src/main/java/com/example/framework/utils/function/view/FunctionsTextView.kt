@@ -34,7 +34,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.example.framework.utils.BlackListFilter
-import com.example.framework.utils.ChineseCharFilter
+import com.example.framework.utils.CjkLetterDigitUnderlineFilter
 import com.example.framework.utils.DecimalInputFilter
 import com.example.framework.utils.NoEmojiFilter
 import com.example.framework.utils.NumberLimitFilter
@@ -583,7 +583,7 @@ internal fun EditText?.removeFilter(func: (InputFilter) -> Boolean) {
  * 3) 输入类型为电话键盘
  * 4) 绑定生命周期，页面销毁自动移除 TextWatcher
  */
-fun EditText.setupPhoneSpaceFormat() {
+fun EditText.phoneSpaceLimit() {
     // 移除旧长度限制过滤器，防止重复冲突
     removeFilter { it is InputFilter.LengthFilter }
     // 最大 13 位
@@ -593,19 +593,17 @@ fun EditText.setupPhoneSpaceFormat() {
     val watcher = SpaceTextWatcher(WeakReference(this))
     addTextChangedListener(watcher)
     getLifecycleOwner()?.lifecycle?.doOnDestroy {
-        if (isAttachedToWindow) {
-            removeTextChangedListener(watcher)
-        }
+        removeTextChangedListener(watcher)
     }
 }
 
 /**
- * EditText不允许输入空格
+ * EditText 不允许输入空格
  */
-fun EditText?.spaceLimit() {
+fun EditText?.spaceLimit(isIncludeExtraSpace: Boolean = false) {
     this ?: return
     removeFilter { it is SpaceInputFilter }
-    addFilter(SpaceInputFilter())
+    addFilter(SpaceInputFilter(isIncludeExtraSpace))
 }
 
 /**
@@ -639,10 +637,10 @@ fun EditText?.emojiLimit() {
 /**
  * 限制只能输入中文和英文数字和符号
  */
-fun EditText?.chineseLimit() {
+fun EditText?.cjkLetterDigitUnderlineLimit() {
     this ?: return
-    removeFilter { it is ChineseCharFilter }
-    addFilter(ChineseCharFilter())
+    removeFilter { it is CjkLetterDigitUnderlineFilter }
+    addFilter(CjkLetterDigitUnderlineFilter())
 }
 
 /**
