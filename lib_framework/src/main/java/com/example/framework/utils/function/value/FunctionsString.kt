@@ -6,6 +6,7 @@ import android.text.Html
 import android.text.Spanned
 import android.util.Base64
 import com.example.framework.utils.function.value.ELFormat.MOBILE
+import com.vdurmont.emoji.EmojiParser
 import java.util.regex.Pattern
 import kotlin.math.pow
 
@@ -161,9 +162,9 @@ fun String?.htmlToSpanned(): Spanned? {
 /**
  * 从 URL 链接中提取指定名称的参数值
  * @param paramName 要提取的参数名
- * @return 匹配的参数值（无匹配/URL为空返回空字符串）
+ * @return 匹配的参数值；无匹配 / URL 为空返回空字符串
  */
-fun String?.getUrlParam(paramName: String): String {
+fun String?.urlParam(paramName: String): String {
     this ?: return ""
     // 先判断是否包含?，避免index=-1时substring(0)截取整个字符串
     val queryStartIndex = indexOf("?")
@@ -181,10 +182,10 @@ fun String?.getUrlParam(paramName: String): String {
 }
 
 /**
- * 给 URL 链接添加单个参数（自动编码参数值，避免特殊字符问题）
- * @param key 要添加的参数名（空白/空则不添加）
- * @param value 要添加的参数值（空白/空则不添加）
- * @return 新增参数后的新URL（原URL/键/值不合法则返回原URL）
+ * 给 URL 追加单个参数，自动编码参数值
+ * @param key 参数名，为空/空白不追加
+ * @param value 参数值，为空/空白不追加
+ * @return 追加参数后的新 URL；条件不满足返回原 URL
  */
 fun String?.withUrlParam(key: String?, value: String?): String? {
     if (this.isNullOrEmpty() || key.isNullOrBlank() || value.isNullOrBlank()) {
@@ -218,6 +219,22 @@ fun String?.hidePhoneNumber(): String {
         append("****") // 中间4位替换为*
         append(this@hidePhoneNumber.substring(7)) // 后4位
     }
+}
+
+/**
+ * 将字符串内识别到的 Emoji 替换为两个半角空格
+ */
+fun String?.emojiToSpace(): String? {
+    this ?: return null
+    return EmojiParser.parseFromUnicode(this) { "\u0020\u0020" }
+}
+
+/**
+ * 剔除字符串内所有识别到的 Emoji
+ */
+fun String?.removeAllEmoji(): String? {
+    this ?: return null
+    return EmojiParser.removeAllEmojis(this)
 }
 
 // <editor-fold defaultstate="collapsed" desc="EL表达式">
