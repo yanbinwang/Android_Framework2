@@ -17,7 +17,6 @@ import com.example.common.network.repository.reqBodyOf
 import com.example.common.network.repository.requestLayer
 import com.example.common.network.repository.withHandling
 import com.example.common.utils.builder.toast
-import com.example.framework.utils.function.value.findIndexOf
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.value.toNewList
 import com.example.thirdparty.R
@@ -118,12 +117,12 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * @param productType INAPP / SUBS
      */
     suspend fun suspendingLoadProductWithPurchaseSync(productId: String, productType: String): Pair<Boolean, ProductDetails?> {
-        // 查询 Play 本地缓存里是否存在一条包含这个商品 id 的 Purchase 记录
+        // 查询 Play 本地缓存里是否存在一条包含这个商品 id 的 Purchase 记录 (hasCandidatePurchase = false → 没有本地匹配订单，按钮放开)
         val (hasCandidatePurchase, _) = suspendingHasCandidatePurchase(productId, productType)
-        // 查询商品元数据
+        // 查询单品商品元数据（价格、offer、商品信息）
         val productDetails = suspendingProductDetails(productId, productType)
-        // 返回结果 [true 只是「本地存在这条购买记录」，不等于一定不能买]
         /**
+         * 返回结果 [true 只是「本地存在这条购买记录」，不等于一定不能买]
          * 消耗品：如果这条还没 consume，确实应该拦截；consume 成功后正常就不在列表里了；
          * 非消耗品：存在记录一般就是已拥有，拦截购买；
          * 订阅：要看业务策略，有的是存在有效订阅就引导去管理订阅，不是直接锁死；
@@ -133,11 +132,12 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     /**
-     * 当前商品 [productId] 是否存在本地购买记录（候选订单）
-     * 同时批量对拿到的全部购买记录执行补偿结清逻辑
+     * 当前商品 [productId] 是否存在本地购买记录（候选订单）同时批量对拿到的全部购买记录执行补偿结清逻辑
      * 仅本地判断，最终权益状态以服务器校验结果为准
+     * @param runHandle 是否自动执行补偿结清逻辑（suspendingPurchaseHandle），默认 true
+     * @return Pair：是否存在匹配订单，以及最后一条匹配到的 Purchase（没有则为 null）
      */
-    suspend fun suspendingHasCandidatePurchase(productId: String, productType: String): Pair<Boolean, Purchase?> {
+    suspend fun suspendingHasCandidatePurchase(productId: String, productType: String, runHandle: Boolean = true): Pair<Boolean, Purchase?> {
         var candidatePurchase: Purchase? = null
         val purchaseList = suspendingQueryPurchases(productType)
         if (!purchaseList.isNullOrEmpty()) {
@@ -145,7 +145,9 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                 if (purchase.products.contains(productId)) {
                     candidatePurchase = purchase
                 }
-                suspendingPurchaseHandle(purchase)
+                if (runHandle) {
+                    suspendingPurchaseHandle(purchase)
+                }
             }
         }
         return (candidatePurchase != null) to candidatePurchase
@@ -157,7 +159,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      */
     suspend fun suspendingQueryPurchases(productType: String): List<Purchase>? {
         val (purchasesResult, purchaseList) = GoogleBilling.instance.queryPurchases(productType)
-        return if (purchasesResult.responseCode == BillingClient.BillingResponseCode.OK) {
+        return if (handleBillingResult(purchasesResult)) {
             purchaseList
         } else {
             null
@@ -185,7 +187,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      */
     suspend fun suspendingProductDetails(productIdList: List<String>, productType: String): List<ProductDetails>? {
         val productDetailsResult = GoogleBilling.instance.queryProductDetails(productIdList, productType)
-        return if (productDetailsResult.billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+        return if (handleBillingResult(productDetailsResult.billingResult)) {
             productDetailsResult.productDetailsList
         } else {
             null
@@ -202,8 +204,10 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      *  有效订阅同样会持续出现在列表里；ack 只是首次订阅确认，ack 完不会消失。续费产生的记录也会按规则返回
      * purchaseState:
      *  (1) UNSPECIFIED_STATE = 0：未知状态。一般是数据异常、老版本兼容、或者这个 Purchase 对象没有带上有效的状态值，业务上直接当成无效订单跳过就行
-     *  (2) PURCHASED = 1：已购买 [谷歌这边购买流程完成]。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
+     *  (2) PURCHASED = 1：已购买 [Play 返回购买流程完成]。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
      *  (3) PENDING = 2：待处理 [待付款 / 待确认，还没完成]。用户发起了支付请求、Play 生成订单记录，但钱还没确认到账。典型场景：现金充值、线下付款、运营商代扣这类非即时渠道
+     * @return true：这条订单【校验通过 + 该做的谷歌结清动作也成功完成】
+     *         false：这条订单不满足处理条件 / 校验失败 / 结清动作失败，算作这条处理失败
      */
     suspend fun suspendingPurchaseHandle(purchase: Purchase): Boolean {
         // 不是 [已购买] 状态直接退出，[PENDING (待处理) / UNSPECIFIED_STATE (未知)] 状态不继续往下走 (不要在 PENDING 时做 acknowledge / consume，优先以 Play 结果为准)
@@ -212,27 +216,27 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
          * 后端订单校验 (后端判断这笔谷歌显示已购买的订单的状态，如果后端查到是未处理的，那么应用端调谷歌的 sdk 去处理)
          * 一笔 Purchase 对应的 purchaseToken 本身就是这一笔交易的凭证；如果是支持多商品一单的场景，purchase.products 里面会包含多个商品 id，共享同一个 purchaseToken
          */
-        val verifyResult = requestLayer({
+        val purchaseVerify = requestLayer({
             PayApi.instance.getGooglePurchaseVerifyApi(reqBodyOf("purchaseToken" to purchase.purchaseToken, "productIds" to purchase.products))
         }).data ?: return false
         /**
          *  valid == false：订单无效（退款、撤销），不能去 consume /ack
          *  alreadyHandled == true：已经发过奖励，业务上一般不再重复处理
          */
-        if (!verifyResult.valid.orFalse || verifyResult.alreadyHandled.orFalse) return false
-        // 根据服务器返回的商品类型发起不同的 sdk 处理
-        return when (verifyResult.kind) {
-            // 消耗品
+        if (!purchaseVerify.valid.orFalse || purchaseVerify.alreadyHandled.orFalse) return false
+        // 根据服务器返回的商品类型发起不同的 sdk 处理 (INAPP -> 消耗品/非消耗品 SUBS -> 订阅)
+        return when (purchaseVerify.kind) {
+            // 消耗品 [ProductType.INAPP]
             ProductKind.CONSUMABLE -> {
                 consumePurchase(purchase)
             }
-            // 非消耗品
+            // 非消耗品 [ProductType.INAPP]
             ProductKind.NON_CONSUMABLE -> {
                 acknowledgePurchase(purchase)
             }
-            // 订阅
+            // 订阅 [ProductType.SUBS]
             ProductKind.SUBSCRIPTION -> {
-                if (verifyResult.isNewSubscription.orFalse) {
+                if (purchaseVerify.isNewSubscription.orFalse) {
                     acknowledgePurchase(purchase)
                 } else {
                     // 续费：不需要 ack，后端校验有效未处理，按需决定要不要发成功 (如果续费是后端主动推送通知，客户端不需要在回调里弹成功，这里就要删掉这个 if (triggerPayEvent))
@@ -271,8 +275,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
          *  1) OK：购买弹窗成功弹出来了，用户还没点确认、也没付钱；
          *  2) 非 OK：拉起失败（地区、账号、权限、商品不可用等），不会进到后面的购买回调。
          */
-        val result = GoogleBilling.instance.launchBillingFlow(activity, productDetails, offerToken)
-        if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
+        if (!handleBillingResult(GoogleBilling.instance.launchBillingFlow(activity, productDetails, offerToken))) {
             handlePayResult(R.string.payFailure, 2)
         }
     }
@@ -306,8 +309,7 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     fun launchPay(paramsList: List<BillingFlowParams.ProductDetailsParams>, targetIdList: ArrayList<String>) {
         R.string.payInitiate.toast()
         targetPayIds = ArrayList(targetIdList)
-        val result = GoogleBilling.instance.launchBillingFlow(activity, paramsList)
-        if (result?.responseCode != BillingClient.BillingResponseCode.OK) {
+        if (!handleBillingResult(GoogleBilling.instance.launchBillingFlow(activity, paramsList))) {
             handlePayResult(R.string.payFailure, 2)
         }
     }
@@ -315,8 +317,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     /**
      * 统一处理账单结果
      */
-    private fun handleBillingResult(result: BillingResult): Boolean {
-        return result.responseCode == BillingClient.BillingResponseCode.OK
+    private fun handleBillingResult(result: BillingResult?): Boolean {
+        return result?.responseCode == BillingClient.BillingResponseCode.OK
     }
 
     /**
