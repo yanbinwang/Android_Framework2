@@ -540,10 +540,10 @@ fun View?.showSoftInput() {
  * 优先 IME insets 方式；view 未 attach / 拿不到 window 时降级旧 IMM
  * 注意：仍建议提前 requestFocus；Dialog 需要等 window 就绪
  */
-fun View?.showSoftInputCompat(window: Window) {
+fun View?.showSoftInputCompat(window: Window? = null) {
     this ?: return
     focus()
-    if (isAttachedToWindow) {
+    if (isAttachedToWindow && null != window) {
         val controller = WindowCompat.getInsetsController(window, this)
         controller.show(WindowInsetsCompat.Type.ime())
     } else {
@@ -567,10 +567,10 @@ fun View?.hideSoftInputFromWindow() {
 /**
  * 新版兼容收起软键盘：WindowInsetsControllerCompat
  */
-fun View?.hideSoftInputCompat(window: Window) {
+fun View?.hideSoftInputCompat(window: Window? = null) {
     this ?: return
     clearFocus()
-    if (isAttachedToWindow) {
+    if (isAttachedToWindow && null != window) {
         val controller = WindowCompat.getInsetsController(window, this)
         controller.hide(WindowInsetsCompat.Type.ime())
     } else {
