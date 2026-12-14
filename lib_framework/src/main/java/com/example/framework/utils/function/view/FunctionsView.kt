@@ -48,7 +48,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.FontRes
 import androidx.annotation.LayoutRes
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
@@ -523,21 +522,6 @@ fun View?.getScreenLocation(): IntArray {
 }
 
 /**
- * 切换 IME（软键盘） [原 openDecor]
- * 先给当前 View 请求焦点，再调用 toggleSoftInput 做键盘切换（有则收起、无则弹出）
- * 注意：
- * 1) toggleSoftInput 状态不可控；HIDE_NOT_ALWAYS 标记废弃，API36+ 该 flag 不再生效
- * 2) 内部 context 强转 AppCompatActivity，View 的 context 非 Activity 时会拿到 null
- * 3) 仅保留给历史留言板这类“点击来回切换”场景，新增业务不要使用
- */
-fun View?.toggleImeWithFocus() {
-    if (this == null) return
-    focus()
-    val imm = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.toggleSoftInput(0, InputMethodManager.HIDE_NOT_ALWAYS)
-}
-
-/**
  * 唤起 IME，要求 View 预先已有焦点 [原 showSoftKeyboard]
  * 仅执行 showSoftInput，不会自动申请焦点；view 未获取焦点时大概率无效
  * 注意：
@@ -545,9 +529,9 @@ fun View?.toggleImeWithFocus() {
  * 2) view 必须已经 attached 到窗口，否则可能不生效
  * 3) 想要稳定弹出：调用前先 requestFocus，必要时套 post
  */
-fun View?.showImeRequireFocus() {
+fun View?.showSoftInput() {
     if (this == null) return
-    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     imm?.showSoftInput(this, 0)
 }
 
@@ -556,11 +540,15 @@ fun View?.showImeRequireFocus() {
  * 优先 IME insets 方式；view 未 attach / 拿不到 window 时降级旧 IMM
  * 注意：仍建议提前 requestFocus；Dialog 需要等 window 就绪
  */
-fun View?.showImeInsetsCompat(window: Window) {
+fun View?.showSoftInputCompat(window: Window) {
     this ?: return
-    if (!isAttachedToWindow) return
-    val controller = WindowCompat.getInsetsController(window, this)
-    controller.show(WindowInsetsCompat.Type.ime())
+    focus()
+    if (isAttachedToWindow) {
+        val controller = WindowCompat.getInsetsController(window, this)
+        controller.show(WindowInsetsCompat.Type.ime())
+    } else {
+        showSoftInput()
+    }
 }
 
 /**
@@ -570,10 +558,39 @@ fun View?.showImeInsetsCompat(window: Window) {
  * 2) 内部获取系统服务时使用 AppCompatActivity 常量，View 上下文非 Activity 时可能获取不到 IMM
  * 3) 第二个参数传 0，避开废弃的 HIDE_NOT_ALWAYS
  */
-fun View?.hideImeByViewToken() {
+fun View?.hideSoftInputFromWindow() {
     if (this == null) return
-    val imm = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     imm?.hideSoftInputFromWindow(windowToken, 0)
+}
+
+/**
+ * 新版兼容收起软键盘：WindowInsetsControllerCompat
+ */
+fun View?.hideSoftInputCompat(window: Window) {
+    this ?: return
+    clearFocus()
+    if (isAttachedToWindow) {
+        val controller = WindowCompat.getInsetsController(window, this)
+        controller.hide(WindowInsetsCompat.Type.ime())
+    } else {
+        hideSoftInputFromWindow()
+    }
+}
+
+/**
+ * 切换 IME（软键盘） [原 openDecor]
+ * 先给当前 View 请求焦点，再调用 toggleSoftInput 做键盘切换（有则收起、无则弹出）
+ * 注意：
+ * 1) toggleSoftInput 状态不可控；HIDE_NOT_ALWAYS 标记废弃，API36+ 该 flag 不再生效
+ * 2) 仅保留给历史留言板这类“点击来回切换”场景，新增业务不要使用
+ */
+@Deprecated("仅存量历史场景，新代码禁止调用")
+fun View?.toggleSoftInputDeprecatedFlag() {
+    if (this == null) return
+    focus()
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.toggleSoftInput(0, InputMethodManager.HIDE_NOT_ALWAYS)
 }
 
 /**
@@ -582,20 +599,11 @@ fun View?.hideImeByViewToken() {
  * 1) 使用 HIDE_NOT_ALWAYS，该 flag 已废弃，API36+ 不再生效
  * 2) 仅保留给历史老调用，新增代码不要使用
  */
-fun View?.hideImeDeprecatedFlag() {
+@Deprecated("仅存量历史场景，新代码禁止调用")
+fun View?.hideSoftInputFromWindowDeprecatedFlag() {
     if (this == null) return
-    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     imm?.hideSoftInputFromWindow(windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-}
-
-/**
- * 新版兼容收起软键盘：WindowInsetsControllerCompat
- */
-fun View?.hideImeInsetsCompat(window: Window) {
-    this ?: return
-    if (!isAttachedToWindow) return
-    val controller = WindowCompat.getInsetsController(window, this)
-    controller.hide(WindowInsetsCompat.Type.ime())
 }
 
 /**
@@ -604,7 +612,7 @@ fun View?.hideImeInsetsCompat(window: Window) {
 @SuppressLint("MissingPermission")
 fun View?.vibrate(milliseconds: Long) {
     if (this == null) return
-    val vibrator = (context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)
+    val vibrator = context?.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         vibrator?.vibrate(milliseconds)
     } else {
