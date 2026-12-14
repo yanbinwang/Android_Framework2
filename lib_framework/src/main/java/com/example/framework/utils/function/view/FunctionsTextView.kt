@@ -445,7 +445,7 @@ fun EditText?.showIme(observer: LifecycleOwner) {
     this ?: return
     focus()
     observer.schedule({
-        showImeRequireFocus()
+        showSoftInput()
     }, 200)
 }
 
@@ -454,7 +454,7 @@ fun EditText?.showIme(observer: LifecycleOwner) {
  */
 fun EditText?.hideIme() {
     this ?: return
-    hideImeDeprecatedFlag()
+    hideSoftInputFromWindowDeprecatedFlag()
     clearFocus()
 }
 
