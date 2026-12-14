@@ -118,11 +118,17 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
      * @param productType INAPP / SUBS
      */
     suspend fun suspendingLoadProductWithPurchaseSync(productId: String, productType: String): Pair<Boolean, ProductDetails?> {
-        // 查询已购订单，用于补偿漏单
+        // 查询 Play 本地缓存里是否存在一条包含这个商品 id 的 Purchase 记录
         val (hasCandidatePurchase, _) = suspendingHasCandidatePurchase(productId, productType)
-        // 本地缓存里存在一条包含这个商品 id 的 Purchase 记录
+        // 查询商品元数据
         val productDetails = suspendingProductDetails(productId, productType)
-        // 返回结果
+        // 返回结果 [true 只是「本地存在这条购买记录」，不等于一定不能买]
+        /**
+         * 消耗品：如果这条还没 consume，确实应该拦截；consume 成功后正常就不在列表里了；
+         * 非消耗品：存在记录一般就是已拥有，拦截购买；
+         * 订阅：要看业务策略，有的是存在有效订阅就引导去管理订阅，不是直接锁死；
+         * 额外风险：这条记录虽然还在列表里，但后端校验是退款无效。此时现在的逻辑是：进详情先标记 hasCandidatePurchase = true，按钮先锁住，然后 suspendingPurchaseHandle 里面走后端校验，如果是无效订单，后端那边不会发放权益；但你这个函数返回的布尔值不会自动变回 false。
+         */
         return hasCandidatePurchase to productDetails
     }
 
@@ -188,14 +194,24 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
 
     /**
      * 通过服务器校验商品的状态 (校验、consume/ack)
-     * 1) UNSPECIFIED_STATE = 0：未知状态。一般是数据异常、老版本兼容、或者这个 Purchase 对象没有带上有效的状态值，业务上直接当成无效订单跳过就行
-     * 2) PURCHASED = 1：已购买。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
-     * 3) PENDING = 2：待处理。用户发起了支付请求、Play 生成订单记录，但钱还没确认到账。典型场景：现金充值、线下付款、运营商代扣这类非即时渠道
+     * 1) 消耗品（INAPP 可消耗）
+     *  校验成功、consumePurchase 成功之后，这条订单一般就不会再出现在后续 queryPurchasesAsync 的结果里了，下次进页面再扫，就找不到这条 purchase，hasCandidatePurchase 就是 false
+     * 2) 非消耗品（INAPP 永久拥有）
+     *  acknowledgePurchase 只是告诉谷歌：我已经交付权益了。它不会从 queryPurchases 列表消失，只要用户还拥有，每次查询都还能拿到，所以 hasCandidatePurchase 会一直是 true
+     * 3) 订阅 SUBS
+     *  有效订阅同样会持续出现在列表里；ack 只是首次订阅确认，ack 完不会消失。续费产生的记录也会按规则返回
+     * purchaseState:
+     *  (1) UNSPECIFIED_STATE = 0：未知状态。一般是数据异常、老版本兼容、或者这个 Purchase 对象没有带上有效的状态值，业务上直接当成无效订单跳过就行
+     *  (2) PURCHASED = 1：已购买 [谷歌这边购买流程完成]。代表资金确认到位，这笔订单真正完成。这时才可以走后端校验、发奖励、consume /acknowledge
+     *  (3) PENDING = 2：待处理 [待付款 / 待确认，还没完成]。用户发起了支付请求、Play 生成订单记录，但钱还没确认到账。典型场景：现金充值、线下付款、运营商代扣这类非即时渠道
      */
     suspend fun suspendingPurchaseHandle(purchase: Purchase): Boolean {
-        // 不是已购买状态直接退出，PENDING / 其他状态不继续往下走 (不要在 PENDING 时做 acknowledge / consume)
+        // 不是 [已购买] 状态直接退出，[PENDING (待处理) / UNSPECIFIED_STATE (未知)] 状态不继续往下走 (不要在 PENDING 时做 acknowledge / consume，优先以 Play 结果为准)
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return false
-        // 后端订单校验
+        /**
+         * 后端订单校验 (后端判断这笔谷歌显示已购买的订单的状态，如果后端查到是未处理的，那么应用端调谷歌的 sdk 去处理)
+         * 一笔 Purchase 对应的 purchaseToken 本身就是这一笔交易的凭证；如果是支持多商品一单的场景，purchase.products 里面会包含多个商品 id，共享同一个 purchaseToken
+         */
         val verifyResult = requestLayer({
             PayApi.instance.getGooglePurchaseVerifyApi(reqBodyOf("purchaseToken" to purchase.purchaseToken, "productIds" to purchase.products))
         }).data ?: return false

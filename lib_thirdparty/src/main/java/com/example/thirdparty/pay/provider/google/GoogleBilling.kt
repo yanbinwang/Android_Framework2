@@ -39,6 +39,18 @@ import kotlin.coroutines.resume
  *       正常成功：传给后端校验、发奖励；成功后再 consume / acknowledge
  *     (3) 其他错误：提示失败
  * 4) 补偿兜底：App 启动、进入充值模块时，跑一次 queryPurchasesAsync，把漏掉的订单补处理
+ *
+ * 执行顺序:
+ *  1) 商品列表、商品详情（图文、标题、权益、库存、分类）→ 后端
+ *   谷歌不存你的业务介绍、图标、商品属于消耗还是非消耗、买了给什么奖励。这些全部由你自己服务返回
+ *  2) 价格、可购买套餐、订阅优惠、offerToken → Google Play（queryProductDetails）
+ *   这部分是谷歌的，因为价格要适配地区货币、税率、优惠套餐、试用
+ *   不是说 “详情页购买清单全是谷歌”：商品条目本身由你后端给，谷歌只负责拉【售卖参数】。
+ *   比如购物车有 3 个商品，后端告诉你这三个可以买；你再拿这三个 productId 批量去谷歌拿价格和 offer，然后拉起支付。
+ *  3) 拉起支付弹窗、交易流程、扣款、订单凭证 → Google Play
+ *   调用 launchBillingFlow，弹出 Play 原生支付窗口，用户在谷歌这边完成付款
+ *  4) 订单校验、发权益、标记已发放、退款对账 → 你的后端 + Google Developer API
+ *    客户端拿到 purchaseToken 传给后端；后端再调用谷歌服务端接口核验这笔订单真伪，再发放奖励
  */
 class GoogleBilling private constructor() {
     private val context = BaseApplication.instance.applicationContext
@@ -112,7 +124,8 @@ class GoogleBilling private constructor() {
     }
 
     /**
-     * 展示可供购买的商品 (与 Google Play 建立连接后，查询可售的商品并将其展示给用户)
+     * 批量查询谷歌商品售卖元数据（价格、套餐、offer 等）
+     * 可用于商品列表、购买弹窗、商品详情页展示
      * @param productIdList 商品id列表
      * @param productType INAPP / SUBS
      *  1) ProductType.INAPP：一次性商品（one-time product）
@@ -121,9 +134,9 @@ class GoogleBilling private constructor() {
      *   不是订阅、不会自动扣费
      *  2) ProductType.SUBS：订阅（subscription）
      *   按月 / 按年自动续费，有试用、优惠套餐
-     *   不能用 consume；成功后同样需要 acknowledgePurchaseAsync
+     *   不能用 consume；首次订阅成功后同样需要 acknowledgePurchaseAsync
      *   有单独的 subscriptionOfferDetails 拿价格、周期、优惠
-     * @return 成功列表 + 未获取到的商品列表
+     * @return ProductDetailsResult 包含查询成功的商品列表，以及 Play 过滤掉的（下架、地区不可售等）商品信息
      */
     suspend fun queryProductDetails(productIdList: List<String>, productType: String): ProductDetailsResult {
         val productList = productIdList.map { id ->
@@ -145,17 +158,17 @@ class GoogleBilling private constructor() {
     }
 
     /**
-     * 主动查询已购订单，用于补偿漏单 (按 productType 这个类型去拉该类型下全部已购记录)
-     * 不是刚点购买、刚回调的新订单，是谷歌本地缓存里留存下来的历史订单
+     * 主动查询已购订单用于补偿漏单 (按 productType 这个类型去拉该类型下全部已购记录)
+     * 当前 Play 账号、当前 App，该 productType 下，Play 还认为需要给到客户端的购买，不是刚点购买、刚回调的新订单，是谷歌本地缓存里留存下来的历史订单
      * @param productType INAPP / SUBS
      * @param includeSuspendedSubscriptions 查询订阅的时候，把 “已暂停的订阅” 也一并返回；false 就不返回这些暂停订阅
      * 1) queryProductDetails：拿到价格、offerToken，用来展示商品、后面拉起支付
      * 2) queryPurchases（INAPP、SUBS 分开查）：对账，不是用来拦截购买按钮；用户仍然可以正常点购买
      *    (1) 查到 PENDING：给用户提示 “还有一笔待确认付款，等待支付完成”，记录这条 purchaseToken，不发奖励；后续靠下一次 queryPurchases 或者回调看它有没有变成 PURCHASED
      *    (2) 查到 PURCHASED：进入统一处理流程（后端校验 → 发权益 → 后端优先 consume /acknowledge）；
-     *       如果是已经正常确认发放过的订单，后端数据库识别到，直接跳过；
-     *       如果是订阅，还要区分：有效订阅、暂停订阅、过期订阅；暂停订阅只提示，不给权益；
-     *    (3) 已经消耗 / 已确认并且后端已经发过奖励的，直接跳过。
+     *         如果是已经正常确认发放过的订单，后端数据库识别到，直接跳过；
+     *         如果是订阅，还要区分：有效订阅、暂停订阅、过期订阅；暂停订阅只提示，不给权益；
+     *    (3) 已经消耗 / 已确认并且后端已经发过奖励的，直接跳过
      */
     suspend fun queryPurchases(productType: String, includeSuspendedSubscriptions: Boolean = false): Pair<BillingResult, List<Purchase>> = suspendCancellableCoroutine { cont ->
         val params = QueryPurchasesParams.newBuilder()
