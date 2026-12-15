@@ -9,7 +9,7 @@ import androidx.annotation.RawRes
 import androidx.cardview.widget.CardView
 import androidx.databinding.BindingAdapter
 import com.example.framework.utils.function.doOnDestroy
-import com.example.framework.utils.function.value.areDrawablesSame
+import com.example.framework.utils.function.value.isDrawableSameOrigin
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.view.disable
@@ -73,7 +73,7 @@ object GlideBindingAdapter {
             val drawableKey = R.id.glide_drawable_tag
             val oldWeakRef = view.getTag(drawableKey) as? WeakReference<Drawable>
             val oldDrawable = oldWeakRef?.get()
-            if (oldDrawable == null || !areDrawablesSame(oldDrawable, newDrawable)) {
+            if (oldDrawable == null || !isDrawableSameOrigin(oldDrawable, newDrawable)) {
                 view.setImageDrawable(newDrawable)
                 view.setTag(drawableKey, WeakReference(newDrawable))
             }

@@ -6,7 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import com.example.common.utils.function.ptFloat
-import com.example.framework.utils.function.value.createRectangleDrawable
+import com.example.framework.utils.function.value.makeRoundedRectDrawable
 import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.view.alpha
 import com.example.framework.utils.function.view.byHardwareAccelerate
@@ -42,16 +42,16 @@ class SwitchView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         // 按钮背景
         viewBg = View(context)
         layout.addView(viewBg)
-        viewBg.background = createRectangleDrawable("#E5E4E4", 11.ptFloat)
+        viewBg.background = makeRoundedRectDrawable("#E5E4E4", 11.ptFloat)
         // 选中背景
         viewBgSelected = View(context)
         layout.addView(viewBgSelected)
-        viewBgSelected.background = createRectangleDrawable("#5ebe77", 11.ptFloat)
+        viewBgSelected.background = makeRoundedRectDrawable("#5ebe77", 11.ptFloat)
         viewBgSelected.gone()
         // 圆球
         viewCircle = View(context)
         layout.addView(viewCircle)
-        viewCircle.background = createRectangleDrawable("#ffffff", 9.ptFloat)
+        viewCircle.background = makeRoundedRectDrawable("#ffffff", 9.ptFloat)
         // 布局属性绘制
 //        if (isInEditMode) {
 //            val ratio = dimen(R.dimen.textSize20) / 20

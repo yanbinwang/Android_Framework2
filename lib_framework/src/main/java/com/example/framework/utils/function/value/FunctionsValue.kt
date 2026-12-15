@@ -9,14 +9,12 @@ import android.graphics.drawable.GradientDrawable.OVAL
 import android.os.Bundle
 import android.os.Looper
 import androidx.annotation.ColorInt
-import androidx.core.graphics.toColorInt
 import com.example.framework.BuildConfig
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader
 import java.math.BigDecimal
 import java.util.Locale
-import java.util.regex.Pattern
 
 //------------------------------------方法工具类------------------------------------
 /**
@@ -239,24 +237,6 @@ fun <T> Any?.invokeStaticPublicMethod(methodName: String, vararg params: Pair<Cl
 }
 
 /**
- * 安全解析颜色字符串为 [ColorInt]，支持 null 处理和格式验证
- * @param defaultColor 非法格式或 null 时使用的默认颜色（默认值：白色 #FFFFFF）
- * @return 解析后的颜色值（符合 [ColorInt] 规范的 32 位 ARGB 整数）
- */
-private val COLOR_PATTERN = Pattern.compile("^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
-
-@ColorInt
-fun String?.parseColor(defaultColor: Int = Color.WHITE): Int {
-    this ?: return defaultColor
-    if (!COLOR_PATTERN.matcher(this).matches()) return defaultColor
-    return try {
-        toColorInt()
-    } catch (_: IllegalArgumentException) {
-        defaultColor
-    }
-}
-
-/**
  * 不指定name，默认返回class命名
  */
 fun Class<*>.getSimpleName(name: String? = null): String {
@@ -280,10 +260,10 @@ fun ColorStateList.getHighLightColor(): Int {
 }
 
 /**
- * 创建按钮/文本/背景的颜色状态选择器
- * 统一处理：按下、选中、勾选 = 高亮色 | 默认 = 正常色
+ * 构建颜色状态选择器
+ * 规则：checked / pressed / selected 共用高亮色；其余状态使用正常色
  */
-fun createColorSelector(@ColorInt normal: Int, @ColorInt highLight: Int): ColorStateList {
+fun makeColorStateList(@ColorInt normal: Int, @ColorInt highLight: Int): ColorStateList {
     val states = arrayOf(
         // 勾选
         intArrayOf(android.R.attr.state_checked),
@@ -299,16 +279,26 @@ fun createColorSelector(@ColorInt normal: Int, @ColorInt highLight: Int): ColorS
 }
 
 /**
- * 创建带描边的圆角矩形 Drawable（适配服务器返回的颜色字符串,减少本地背景文件的绘制）
- * @param colorString 背景色字符串（支持 #3/4/6/8 位格式，null 时用 parseColor 默认白色）
- * @param radius 圆角半径（px，默认 0）
- * @param strokeWidth 描边宽度（px，默认 -1 表示不绘制描边）
- * @param strokeColor 描边颜色（ColorInt，默认透明，仅 strokeWidth > 0 时生效）
- * @return 圆角矩形 Drawable
+ * 构建圆角矩形 GradientDrawable
+ * @param colorHex 色值字符串，约定：带 #，支持 #RGB/#ARGB/#RRGGBB/#AARRGGBB
+ * @param radius 圆角 px
+ * @param strokeWidth 描边 px，<=0 不绘制描边
+ * @param strokeColor 描边色
  */
-fun createRectangleDrawable(colorString: String, radius: Float = 0f, strokeWidth: Int = -1, @ColorInt strokeColor: Int = Color.TRANSPARENT): Drawable {
+fun makeRoundedRectDrawable(colorHex: String, radius: Float = 0f, strokeWidth: Int = -1, @ColorInt strokeColor: Int = Color.TRANSPARENT): Drawable {
+    return makeRoundedRectDrawable(colorHex.parseColor(), radius, strokeWidth, strokeColor)
+}
+
+/**
+ * 构建圆角矩形 GradientDrawable
+ * @param color 填充色 ColorInt
+ * @param radius 圆角 px
+ * @param strokeWidth 描边 px，-1 代表不绘制描边
+ * @param strokeColor 描边色，仅 strokeWidth != -1 生效
+ */
+fun makeRoundedRectDrawable(@ColorInt color: Int, radius: Float = 0f, strokeWidth: Int = -1, @ColorInt strokeColor: Int = Color.TRANSPARENT): Drawable {
     return GradientDrawable().apply {
-        setColor(colorString.parseColor())
+        setColor(color)
         cornerRadius = radius
         if (-1 != strokeWidth) {
             setStroke(strokeWidth, strokeColor)
@@ -317,21 +307,29 @@ fun createRectangleDrawable(colorString: String, radius: Float = 0f, strokeWidth
 }
 
 /**
- * 创建圆形 Drawable（适配服务器返回的颜色字符串）
- * @param colorString 颜色字符串（支持 #3/4/6/8 位格式，null 时用 parseColor 默认白色）
- * @return 圆形 Drawable
+ * 构建圆形 GradientDrawable
+ * @param colorHex 色值字符串，约定：带 #
  */
-fun createOvalDrawable(colorString: String): Drawable {
+fun makeOvalDrawable(colorHex: String): Drawable {
+    return makeOvalDrawable(colorHex.parseColor())
+}
+
+/**
+ * 构建圆形 GradientDrawable
+ * @param color 填充色 ColorInt
+ */
+fun makeOvalDrawable(@ColorInt color: Int): Drawable {
     return GradientDrawable().apply {
         shape = OVAL
-        setColor(colorString.parseColor())
+        setColor(color)
     }
 }
 
 /**
- * 比较两个 Drawable 是否来自同一资源或完全相同 (Drawable 切记不可用 mutate() 应用,使用后 constantState 就不能作为比较值)
+ * 判断两个 Drawable 是否同源（来自同一资源/相同常量状态）
+ * 注意：mutate() 之后 constantState 会隔离，此方法不再返回 true；不做像素内容比对
  */
-fun areDrawablesSame(d1: Drawable?, d2: Drawable?): Boolean {
+fun isDrawableSameOrigin(d1: Drawable?, d2: Drawable?): Boolean {
     // 处理 null 情况（两个都为 null 才相同）
     if (d1 == null && d2 == null) return true
     if (d1 == null || d2 == null) return false
@@ -351,7 +349,7 @@ fun areDrawablesSame(d1: Drawable?, d2: Drawable?): Boolean {
 /**
  * 获取 Android 总运行内存大小 (byte)
  */
-fun getTotalMemory(): Long {
+fun totalMemory(): Long {
     return try {
         BufferedReader(FileReader("/proc/meminfo"), 8192).use { reader ->
             val parts = reader.readLine().split("\\s+".toRegex())
@@ -368,7 +366,7 @@ fun getTotalMemory(): Long {
  * 1) arm64原生设备内核默认无 model name / Processor，会返回空，厂商未魔改则不提供该信息
  * 2) minSdk23 targetSdk37 可用；读取/proc非官方SDK，存在未来被Google限制风险
  */
-fun getCpuModelName(): String {
+fun cpuModelName(): String {
     return try {
         BufferedReader(FileReader("/proc/cpuinfo")).useLines { lines ->
             // 优先取 model name (x86/部分ARM)，其次取 Processor (传统ARM)

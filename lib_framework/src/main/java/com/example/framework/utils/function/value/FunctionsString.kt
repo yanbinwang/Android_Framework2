@@ -1,10 +1,14 @@
 package com.example.framework.utils.function.value
 
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.text.Html
 import android.text.Spanned
 import android.util.Base64
+import androidx.annotation.ColorInt
+import androidx.core.graphics.toColorInt
+import com.example.framework.utils.function.value.ELFormat.HEX_COLOR
 import com.example.framework.utils.function.value.ELFormat.MOBILE
 import com.vdurmont.emoji.EmojiParser
 import java.util.regex.Pattern
@@ -222,6 +226,23 @@ fun String?.hidePhoneNumber(): String {
 }
 
 /**
+ * 安全解析颜色字符串为 [ColorInt]
+ * 约定：必须传入带 # 的标准色值：#RGB / #ARGB / #RRGGBB / #AARRGGBB
+ * @param defaultColor 格式非法、null 时返回的默认颜色
+ * @return 符合规范的 32 位 ARGB [ColorInt]
+ */
+@ColorInt
+fun String?.parseColor(defaultColor: Int = Color.WHITE): Int {
+    this ?: return defaultColor
+    if (!this.matchesRegex(HEX_COLOR)) return defaultColor
+    return try {
+        toColorInt()
+    } catch (_: IllegalArgumentException) {
+        defaultColor
+    }
+}
+
+/**
  * 将字符串内识别到的 Emoji 替换为两个半角空格
  */
 fun String?.emojiToSpace(): String? {
@@ -239,8 +260,13 @@ fun String?.removeAllEmoji(): String? {
 
 // <editor-fold defaultstate="collapsed" desc="EL表达式">
 object ELFormat {
+    // 手机号：1 开头，后面 10 位数字
     const val MOBILE = "^1[0-9]{10}$"
+    // 邮箱
     const val EMAIL = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+\$"
+    // 密码：6~20 位，数字+字母混合，不能纯数字、不能纯字母
     const val PASSWORD = "^(?![0-9]+\$)(?![a-zA-Z]+\$)[0-9A-Za-z]{6,20}\$"
+    // 十六进制颜色串 约定：必须带 #，支持 #RGB / #ARGB / #RRGGBB / #AARRGGBB
+    const val HEX_COLOR = "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
 }
 // </editor-fold>

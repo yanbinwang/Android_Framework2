@@ -30,8 +30,8 @@ import com.example.common.utils.function.tintWithMutate
 import com.example.common.widget.advertising.Advertising
 import com.example.common.widget.textview.edittext.ClearEditText
 import com.example.common.widget.xrecyclerview.XRecyclerView
-import com.example.framework.utils.function.value.createOvalDrawable
-import com.example.framework.utils.function.value.createRectangleDrawable
+import com.example.framework.utils.function.value.makeOvalDrawable
+import com.example.framework.utils.function.value.makeRoundedRectDrawable
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.value.orTrue
 import com.example.framework.utils.function.value.toSafeFloat
@@ -116,7 +116,7 @@ object BaseBindingAdapter {
     @JvmStatic
     @BindingAdapter(value = ["corner_color", "corner_radius"], requireAll = false)
     fun bindingBackgroundCorner(view: View, cornerColor: String?, cornerRadius: Int?) {
-        view.background = createRectangleDrawable(cornerColor.orEmpty(), cornerRadius.toSafeFloat(5f).ptFloat)
+        view.background = makeRoundedRectDrawable(cornerColor.orEmpty(), cornerRadius.toSafeFloat(5f).ptFloat)
     }
 
     /**
@@ -125,7 +125,7 @@ object BaseBindingAdapter {
     @JvmStatic
     @BindingAdapter(value = ["oval_color"], requireAll = false)
     fun bindingBackgroundOval(view: View, ovalColor: String?) {
-        view.background = createOvalDrawable(ovalColor.orEmpty())
+        view.background = makeOvalDrawable(ovalColor.orEmpty())
     }
 
     /**
@@ -512,7 +512,7 @@ object BaseBindingAdapter {
     @JvmStatic
     @BindingAdapter(value = ["corner_radius", "corner_color"], requireAll = false)
     fun bindingAdvertisingCorner(view: Advertising, cornerRadius: Int?, cornerColor: String?) {
-        view.background = createRectangleDrawable(cornerColor ?: "#F9FAFB", cornerRadius.ptFloat)
+        view.background = makeRoundedRectDrawable(cornerColor ?: "#F9FAFB", cornerRadius.ptFloat)
     }
 
     /**
