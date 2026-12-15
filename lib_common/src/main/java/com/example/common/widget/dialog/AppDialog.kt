@@ -12,7 +12,7 @@ import com.example.common.utils.function.orNoData
 import com.example.common.utils.i18n.i18String
 import com.example.framework.utils.function.view.click
 import com.example.framework.utils.function.view.gone
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.textColor
 import com.example.framework.utils.function.view.textSize
 import com.example.framework.utils.function.view.visible
@@ -91,7 +91,7 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
     }
 
     fun setTitleTheme(spannable: Spannable): AppDialog {
-        mBinding?.tvTitle.setSpannable(spannable)
+        mBinding?.tvTitle.applySpannable(spannable)
         return this
     }
 
@@ -105,7 +105,7 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
     }
 
     fun setMessageTheme(spannable: Spannable): AppDialog {
-        mBinding?.tvMessage?.setSpannable(spannable)
+        mBinding?.tvMessage?.applySpannable(spannable)
         return this
     }
 
@@ -119,7 +119,7 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
     }
 
     fun setPositiveTheme(spannable: Spannable): AppDialog {
-        mBinding?.tvPositive?.setSpannable(spannable)
+        mBinding?.tvPositive?.applySpannable(spannable)
         return this
     }
 
@@ -133,7 +133,7 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
     }
 
     fun setNegativeTheme(spannable: Spannable): AppDialog {
-        mBinding?.tvNegative?.setSpannable(spannable)
+        mBinding?.tvNegative?.applySpannable(spannable)
         return this
     }
 

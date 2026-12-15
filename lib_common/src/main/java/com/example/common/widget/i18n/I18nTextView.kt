@@ -15,7 +15,7 @@ import com.example.common.utils.i18n.I18nUtil
 import com.example.common.utils.i18n.i18String
 import com.example.framework.utils.ColorSpan
 import com.example.framework.utils.LinkClickSpan
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.setSpanFirst
 import java.lang.ref.WeakReference
 
@@ -72,7 +72,7 @@ open class I18nTextView @JvmOverloads constructor(context: Context, attrs: Attri
     fun setSpannableText(spannable: Spannable) {
         this.formatArgs = arrayOf()
         this.i18nTextRes = -1
-        setSpannable(spannable)
+        applySpannable(spannable)
     }
 
     /**
@@ -178,7 +178,7 @@ open class I18nTextView @JvmOverloads constructor(context: Context, attrs: Attri
                 clickAction.invoke()
             })
         }
-        setSpannable(spannable)
+        applySpannable(spannable)
     }
 
     override fun getI18nRef(): WeakReference<I18nImpl> {

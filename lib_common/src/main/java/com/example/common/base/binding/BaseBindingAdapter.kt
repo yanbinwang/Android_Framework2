@@ -52,7 +52,7 @@ import com.example.framework.utils.function.view.initStaggeredVertical
 import com.example.framework.utils.function.view.linearGradient
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.padding
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.spaceLimit
 import com.example.framework.utils.function.view.startAnim
 import com.example.framework.utils.function.view.whiteListLimit
@@ -218,7 +218,7 @@ object BaseBindingAdapter {
                  */
                 val shouldUpdate = isSpannableReplace.orFalse || oldSpannable?.toString() != newSpannable.toString()
                 if (shouldUpdate) {
-                    view.setSpannable(newSpannable)
+                    view.applySpannable(newSpannable)
                     view.setTag(spannableKey, newSpannable)
                 }
             }
