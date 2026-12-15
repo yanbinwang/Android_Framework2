@@ -227,10 +227,10 @@ fun View?.clearBackground() {
 
 /**
  * 给 View 设置带圆角、按下、禁用状态的背景
- * @normalColor 正常颜色
- * @pressedColor 按下颜色
- * @disabledColor 禁用颜色
- * @radius 圆角半径
+ * @param normalColor 正常颜色
+ * @param pressedColor 按下颜色
+ * @param disabledColor 禁用颜色
+ * @param radius 圆角半径
  */
 fun View?.selectorRoundBackground(@ColorInt normalColor: Int, @ColorInt pressedColor: Int, @ColorInt disabledColor: Int, radius: Float) {
     if (this == null) return
