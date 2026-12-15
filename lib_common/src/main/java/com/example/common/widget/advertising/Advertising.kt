@@ -26,7 +26,7 @@ import com.bumptech.glide.request.FutureTarget
 import com.example.common.utils.function.getCenterPixelColor
 import com.example.common.utils.function.pt
 import com.example.common.utils.function.safeRecycle
-import com.example.framework.utils.function.value.createOvalDrawable
+import com.example.framework.utils.function.value.makeOvalDrawable
 import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.value.safeGet
 import com.example.framework.utils.function.value.safeSize
@@ -95,7 +95,7 @@ class Advertising @JvmOverloads constructor(context: Context, attrs: AttributeSe
     // 是否自动滚动
     private var autoScroll = AtomicBoolean(true)
     // 3个资源路径->圆点选中时的背景ID second：圆点未选中时的背景ID third：圆点间距 （圆点容器可为空写0）
-    private var triple = Triple(createOvalDrawable("#3d81f2"), createOvalDrawable("#6e7ce2"), 10)
+    private var triple = Triple(makeOvalDrawable("#3d81f2"), makeOvalDrawable("#6e7ce2"), 10)
     // 协程 Job 控制滚动任务
     private var scrollJob: Job? = null
     // 滚动间隔（可自定义，默认3秒）
