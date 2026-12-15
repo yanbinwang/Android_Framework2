@@ -156,7 +156,7 @@ fun TextView?.textColor(@ColorRes res: Int) {
 }
 
 /**
- * textview颜色随机
+ * TextView 颜色随机
  */
 fun TextView?.randomTextColor() {
     this ?: return
@@ -208,7 +208,7 @@ fun TextView?.spTextSize(value: Float) {
 }
 
 /**
- * 给 View 设置上下左右图片
+ * 给 TextView 设置上下左右图片
  * drawables集合内引用drawable()扩展函数,加了mutate()安全隔离
  */
 fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, width: Int?, height: Int?, @ColorInt tintColor: Int?) {
@@ -238,15 +238,24 @@ fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, 
 }
 
 /**
- * 某些特殊布局如一个输入框最后测有个 TextView，然后输入框内容又是居中的
- * 通常外层会套一个 FrameLayout，然后把 TextView 绘制在右侧，但是边距显示会很不正常
- * 调用当前构造函数修整这种畸形效果,绘制时设置 EditText 宽度 match，TextView 居左右侧都可以
+ * 如果 TextView 文字带有链接跳转，直接使用此构造函数
  */
-fun TextView?.fixDistance(editText: EditText?) {
-    if (this == null || editText == null) return
-    doOnceAfterLayout {
-        editText.margin(start = it.measuredWidth, end = it.measuredWidth)
-    }
+fun TextView?.applySpannable(spannable: Spannable) {
+    this ?: return
+    text = spannable
+    // 仅按需启用 LinkMovementMethod
+    val hasClickable = spannable.getSpans(0, spannable.length, ClickableSpan::class.java).isNotEmpty()
+    movementMethod = if (hasClickable) LinkMovementMethod.getInstance() else null
+    // 高亮色统一清除
+    clearHighlightColor()
+}
+
+/**
+ * 清除高亮
+ */
+fun TextView?.clearHighlightColor() {
+    this ?: return
+    highlightColor = Color.TRANSPARENT
 }
 
 /**
@@ -304,52 +313,6 @@ fun TextView?.matchText() {
 }
 
 /**
- * 获取 TextView 文字占据的行数 (代码中在设置了 text 后调取 需要注意如果在 list 列表的话，数据不宜过多，会造成卡顿)
- * xml中设置属性：
- * android:ellipsize="end"
- * android:maxLines="2"
- */
-inline fun TextView?.getEllipsisCount(crossinline listener: (ellipsisCount: Int) -> Unit = {}) {
-    if (this == null) {
-        listener.invoke(0)
-        return
-    }
-    // 若 TextView 已经完成布局，直接获取省略字符数量
-    doOnceAfterLayout {
-        /**
-         * 当 TextView 刚绑定数据但尚未完成测量，或者文本被设置为空字符串时，lineCount 可能返回 0。
-         * 此时 lineCount - 1 等于 -1，传入 layout?.getEllipsisCount(-1) 会直接抛出 ArrayIndexOutOfBoundsException。
-         * 虽然外层有 layout? 的空安全保护，但 layout 不为 null 且 lineCount == 0 是真实存在的状态，空安全拦不住这个异常
-         */
-        val ellipsisCount = layout?.run {
-            if (lineCount > 0) getEllipsisCount(lineCount - 1) else 0
-        }.orZero
-        listener.invoke(ellipsisCount)
-    }
-}
-
-/**
- * 如果 TextView 文字带有链接跳转，直接使用此构造函数
- */
-fun TextView?.setSpannable(spannable: Spannable) {
-    this ?: return
-    text = spannable
-    // 仅按需启用 LinkMovementMethod
-    val hasClickable = spannable.getSpans(0, spannable.length, ClickableSpan::class.java).isNotEmpty()
-    movementMethod = if (hasClickable) LinkMovementMethod.getInstance() else null
-    // 高亮色统一清除
-    clearHighlightColor()
-}
-
-/**
- * 清除高亮
- */
-fun TextView?.clearHighlightColor() {
-    this ?: return
-    highlightColor = Color.TRANSPARENT
-}
-
-/**
  * 自动跑马灯滚动效果
  * 适用于：标题、超长文本、Toolbar 标题等
  */
@@ -370,44 +333,66 @@ fun TextView?.enableMarquee() {
 }
 
 /**
- * 切换 EditText 的密码可见性（隐藏 ↔ 显示）
- * @return 切换后的状态：true=密码可见，false=密码隐藏
+ * 某些特殊布局如一个输入框最后测有个 TextView，然后输入框内容又是居中的
+ * 通常外层会套一个 FrameLayout，然后把 TextView 绘制在右侧，但是边距显示会很不正常
+ * 调用当前构造函数修整这种畸形效果,绘制时设置 EditText 宽度 match，TextView 居左右侧都可以
  */
-fun EditText?.togglePasswordVisibility(): Boolean {
+fun TextView?.fixDistance(editText: EditText?) {
+    if (this == null || editText == null) return
+    doOnceAfterLayout {
+        editText.margin(start = it.measuredWidth, end = it.measuredWidth)
+    }
+}
+
+/**
+ * 获取 TextView 文字占据的行数 (代码中在设置了 text 后调取 需要注意如果在 list 列表的话，数据不宜过多，会造成卡顿)
+ * xml中设置属性：
+ * android:ellipsize="end"
+ * android:maxLines="2"
+ */
+inline fun TextView?.ellipsisCount(crossinline listener: (ellipsisCount: Int) -> Unit = {}) {
+    if (this == null) {
+        listener.invoke(0)
+        return
+    }
+    // 若 TextView 已经完成布局，直接获取省略字符数量
+    doOnceAfterLayout {
+        /**
+         * 当 TextView 刚绑定数据但尚未完成测量，或者文本被设置为空字符串时，lineCount 可能返回 0。
+         * 此时 lineCount - 1 等于 -1，传入 layout?.getEllipsisCount(-1) 会直接抛出 ArrayIndexOutOfBoundsException。
+         * 虽然外层有 layout? 的空安全保护，但 layout 不为 null 且 lineCount == 0 是真实存在的状态，空安全拦不住这个异常
+         */
+        val ellipsisCount = layout?.run {
+            if (lineCount > 0) getEllipsisCount(lineCount - 1) else 0
+        }.orZero
+        listener.invoke(ellipsisCount)
+    }
+}
+
+/**
+ * 切换 EditText 密码可见状态：明文 ↔ 密文
+ * @return true：切换为密文；false：切换为明文
+ */
+fun EditText?.togglePasswordVisible(): Boolean {
     this ?: return false
-    var isPasswordVisible = false
+    var isCipher = false
     try {
         if (transformationMethod == HideReturnsTransformationMethod.getInstance()) {
             transformationMethod = PasswordTransformationMethod.getInstance()
-            isPasswordVisible = false
+            isCipher = false
         } else {
             transformationMethod = HideReturnsTransformationMethod.getInstance()
-            isPasswordVisible = true
+            isCipher = true
         }
         if (!text.isNullOrEmpty()) {
             setSelection(text.length)
         }
-//        postInvalidate() // 可在子线程执行,多一层判断
+//        postInvalidate() // 子线程执行
         invalidate() // 主线程执行
     } catch (e: Exception) {
         e.printStackTrace()
     }
-    return isPasswordVisible
-}
-
-/**
- * 添加回车时的处理
- */
-fun EditText?.onDone(listener: () -> Unit) {
-    this ?: return
-    setOnEditorActionListener { _, id, _ ->
-        if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_UNSPECIFIED || id == EditorInfo.IME_ACTION_DONE) {
-            listener()
-            hideIme()
-            return@setOnEditorActionListener true
-        }
-        return@setOnEditorActionListener false
-    }
+    return isCipher
 }
 
 /**
@@ -454,7 +439,9 @@ fun EditText?.showIme(observer: LifecycleOwner) {
  */
 fun EditText?.hideIme() {
     this ?: return
-    hideSoftInputFromWindowDeprecatedFlag()
+//    hideSoftInputFromWindowDeprecatedFlag()
+//    clearFocus()
+    hideSoftInputFromWindow()
     clearFocus()
 }
 
@@ -546,7 +533,7 @@ fun EditText?.addFilter(vararg filterList: InputFilter) {
 
 /**
  * 追加 InputFilter，不会覆盖原有过滤器
- * @param filterList 待添加的过滤器实例
+ * @param filterClasses 待添加的过滤器实例
  */
 fun EditText?.removeFilter(vararg filterClasses: Class<out InputFilter>) {
     this ?: return
@@ -562,7 +549,7 @@ fun EditText?.removeFilter(vararg filterClasses: Class<out InputFilter>) {
 }
 
 /**
- * 【内部】自定义条件移除 InputFilter
+ * 自定义条件移除 InputFilter【内部】
  * @param func 返回 true 代表该 Filter 需要被删掉
  */
 internal fun EditText?.removeFilter(func: (InputFilter) -> Boolean) {
@@ -644,7 +631,7 @@ fun EditText?.cjkLetterDigitUnderlineLimit() {
 }
 
 /**
- * EditText输入金额小数限制
+ * EditText 输入金额小数限制
  */
 fun EditText?.decimalLimit(decimalPoint: Int = 2) {
     this ?: return
@@ -657,7 +644,7 @@ fun EditText?.decimalLimit(decimalPoint: Int = 2) {
 }
 
 /**
- * 设置EditText输入的最大长度
+ * 设置 EditText 输入的最大长度
  */
 fun EditText?.maxLimit(maxLength: Int) {
     this ?: return
@@ -666,7 +653,7 @@ fun EditText?.maxLimit(maxLength: Int) {
 }
 
 /**
- * 设置EditText输入数值的最大值
+ * 设置 EditText 输入数值的最大值
  */
 fun EditText?.maxLimit(maxLength: Int, maxDecimal: Int) {
     this ?: return
@@ -725,6 +712,21 @@ fun EditText?.imeOptions(imeOptions: Int) {
 }
 
 /**
+ * 添加回车时的处理
+ */
+inline fun EditText?.onDone(crossinline listener: () -> Unit) {
+    this ?: return
+    setOnEditorActionListener { _, id, _ ->
+        if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_UNSPECIFIED || id == EditorInfo.IME_ACTION_DONE) {
+            listener()
+            hideIme()
+            return@setOnEditorActionListener true
+        }
+        return@setOnEditorActionListener false
+    }
+}
+
+/**
  * 禁止指定 EditText 获取焦点时自动弹出软键盘
  * 注意：
  * 1) SOFT_INPUT_STATE_ALWAYS_HIDDEN 是窗口全局策略，会影响本页面其他输入框；不需要全局控制可以删掉这一行
@@ -770,7 +772,7 @@ fun CheckBox?.checked(checked: Boolean) {
 }
 
 /**
- * 获取RadioButton
+ * 获取 RadioButton
  */
 fun RadioGroup?.button(index: Int): RadioButton? {
     this ?: return null
@@ -800,7 +802,7 @@ fun RadioGroup?.checkedIndex(): Int {
 }
 
 /**
- * 由于RadioGroup继承的是线性布局，故而是不能自动换行的
+ * 由于 RadioGroup 继承的是线性布局，故而是不能自动换行的
  * 所以如果碰到单选需要换行的选项界面，采用约束布局绘制，获取其中的child进行强转换
  */
 fun ConstraintLayout?.button(index: Int): RadioButton? {
@@ -839,7 +841,7 @@ fun ConstraintLayout?.setOnCheckedChangeListener(listener: (index: Int) -> Unit 
 }
 
 /**
- * 简易Edittext监听
+ * 简易 EditText 监听
  */
 fun OnMultiTextWatcher.textWatchers(vararg views: EditText) {
     for (view in views) {
@@ -848,7 +850,7 @@ fun OnMultiTextWatcher.textWatchers(vararg views: EditText) {
 }
 
 /**
- * 简易的输入监听
+ * 简易 EditText 输入监听
  */
 interface OnMultiTextWatcher : TextWatcher {
     override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {

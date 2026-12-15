@@ -61,7 +61,7 @@ import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.doOnceAfterLayout
 import com.example.framework.utils.function.view.getScreenLocation
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.size
 import com.example.framework.utils.function.view.textColor
 import com.example.framework.utils.setSpanAll
@@ -306,7 +306,7 @@ fun TextView?.highlightText(txt: Any, keyword: Any, @ColorRes colorRes: Int = R.
     val content = resolveText(txt)
     val target = resolveText(keyword)
     val span = ColorSpan(context.color(colorRes))
-    setSpannable(if (spanAll) {
+    applySpannable(if (spanAll) {
         content.setSpanAll(target, span)
     } else {
         content.setSpanFirst(target, span)
@@ -325,7 +325,7 @@ fun TextView?.linkText(txt: Any, vararg keywords: Triple<Any, Int, () -> Unit>) 
             clickAction.invoke()
         })
     }
-    setSpannable(spannable)
+    applySpannable(spannable)
 }
 
 fun TextView?.linkText(txt: Any, vararg keywords: Pair<Any, () -> Unit>, @ColorRes colorRes: Int = R.color.appTheme) {

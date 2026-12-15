@@ -28,7 +28,7 @@ import com.example.framework.utils.function.view.padding
 import com.example.framework.utils.function.view.paddingAll
 import com.example.framework.utils.function.view.paddingLtrb
 import com.example.framework.utils.function.view.textSize
-import com.example.framework.utils.function.view.togglePasswordVisibility
+import com.example.framework.utils.function.view.togglePasswordVisible
 import com.example.framework.utils.function.view.updatePasswordIcon
 import com.example.framework.utils.function.view.visible
 import com.example.framework.widget.BaseViewGroup
@@ -55,7 +55,7 @@ class PasswordEditText @JvmOverloads constructor(context: Context, attrs: Attrib
             }
         }
         binding.ivShow.click {
-            val isVisible = binding.etClear.togglePasswordVisibility()
+            val isVisible = binding.etClear.togglePasswordVisible()
             binding.ivShow.updatePasswordIcon(isVisible, showRes, hideRes)
         }
         // 以下属性在xml中前缀使用app:调取

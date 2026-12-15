@@ -38,7 +38,7 @@ import com.example.framework.utils.function.view.endToEndOf
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.padding
 import com.example.framework.utils.function.view.setResource
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.size
 import com.example.framework.utils.function.view.startToEndOf
 import com.example.framework.utils.function.view.startToStartOf
@@ -179,7 +179,7 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
                 when(title) {
                     is Int -> applyTextStyle(string(title), titleColor)
                     is String -> applyTextStyle(title, titleColor)
-                    is Spannable -> setSpannable(title)
+                    is Spannable -> applySpannable(title)
                 }
             }
         }
@@ -381,7 +381,7 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
             when(label) {
                 is Int -> applyTextStyle(string(label), labelColor)
                 is String -> applyTextStyle(label, labelColor)
-                is Spannable -> setSpannable(label)
+                is Spannable -> applySpannable(label)
             }
         }
     }
