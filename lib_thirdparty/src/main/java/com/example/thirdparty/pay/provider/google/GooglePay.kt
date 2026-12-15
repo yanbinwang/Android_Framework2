@@ -14,6 +14,7 @@ import com.example.common.event.EventCode.EVENT_PAY_CANCEL
 import com.example.common.event.EventCode.EVENT_PAY_FAILURE
 import com.example.common.event.EventCode.EVENT_PAY_SUCCESS
 import com.example.common.network.repository.reqBodyOf
+import com.example.common.network.repository.requestAffair
 import com.example.common.network.repository.requestLayer
 import com.example.common.network.repository.withHandling
 import com.example.common.utils.builder.toast
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers.Main
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 /**
@@ -33,14 +35,15 @@ import kotlinx.coroutines.launch
  */
 class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver {
     private var payJob: Job? = null
-    private var resultJob: Job? = null
+    private var billingJob: Job? = null
+    private var purchaseResultJob: Job? = null
     private var targetPayIds = ArrayList<String>()
     private val shouldTrigger: Boolean
         get() = targetPayIds.isNotEmpty()
 
     init {
         activity.lifecycle.addObserver(this)
-        resultJob = activity.lifecycleScope.launch(Main.immediate) {
+        purchaseResultJob = activity.lifecycleScope.launch(Main.immediate) {
             /**
              * 1) 本次 App 主动 launchPay，用户在 Play 弹窗完成支付 / 取消（你现在主要处理的流程）
              * 2) 跨设备完成支付：别的手机、网页端买了这个应用内商品，当前 App 在线，Play 会推送更新
@@ -60,8 +63,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                         if (purchases.isEmpty()) {
                             if (shouldTrigger) handlePayResult(R.string.payFailure, 2)
                         } else {
-                            payJob?.cancel()
-                            payJob = flow {
+                            billingJob?.cancel()
+                            billingJob = flow {
                                 // 是否有交集 id
                                 var hasAnyTarget = false
                                 // 所有商品状态是否都回调成功
@@ -265,7 +268,40 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     /**
-     * 发起支付,传入查询得到的类 queryProductDetails
+     * 发起支付,传入查询需要的 productId / productType [列表页]
+     */
+    fun launchPay(productId: String, productType: String) {
+        launchPay(listOf(productId), productType)
+    }
+
+    fun launchPay(productIdList: List<String>, productType: String) {
+        payJob?.cancel()
+        payJob = activity.lifecycleScope.launch(Main.immediate) {
+            flow {
+                val productDetailsResult = requestAffair {
+                    GoogleBilling.instance.queryProductDetails(productIdList, productType)
+                }
+                if (handleBillingResult(productDetailsResult.billingResult)) {
+                    val list = productDetailsResult.productDetailsList
+                    if (list.isNullOrEmpty()) {
+                        throw IllegalStateException("queryProductDetails ok, productDetailsList is null or empty")
+                    }
+                    emit(list)
+                } else {
+                    throw IllegalStateException("queryProductDetails billingResult not ok")
+                }
+            }.withHandling({
+                handlePayResult(R.string.payFailure, 2)
+            }).onStart {
+                R.string.payInitiate.toast()
+            }.collect {
+                launchPay(it)
+            }
+        }
+    }
+
+    /**
+     * 发起支付,传入查询得到的类 queryProductDetails [详情页]
      */
     fun launchPay(productDetails: ProductDetails, offerToken: String) {
         R.string.payInitiate.toast()
@@ -281,9 +317,10 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
     }
 
     /**
-     * queryProductDetails 方法获取的 productDetailsList 批量提取 productId/productType
+     * queryProductDetails 方法获取的 productDetailsList 批量提取 productId/productType [详情页]
      */
     fun launchPay(productDetailsList: List<ProductDetails>) {
+        R.string.payInitiate.toast()
         val paramsList = ArrayList<BillingFlowParams.ProductDetailsParams>()
         productDetailsList.forEach {
             val offerToken = when (it.productType) {
@@ -303,11 +340,6 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
                     .build())
         }
         val targetIdList = productDetailsList.toNewList { it.productId }
-        launchPay(paramsList, targetIdList)
-    }
-
-    fun launchPay(paramsList: List<BillingFlowParams.ProductDetailsParams>, targetIdList: ArrayList<String>) {
-        R.string.payInitiate.toast()
         targetPayIds = ArrayList(targetIdList)
         if (!handleBillingResult(GoogleBilling.instance.launchBillingFlow(activity, paramsList))) {
             handlePayResult(R.string.payFailure, 2)
@@ -345,7 +377,8 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
             Lifecycle.Event.ON_DESTROY -> {
                 activity.lifecycle.removeObserver(this)
                 payJob?.cancel()
-                resultJob?.cancel()
+                billingJob?.cancel()
+                purchaseResultJob?.cancel()
                 GoogleBilling.instance.endConnection()
             }
             else -> {}

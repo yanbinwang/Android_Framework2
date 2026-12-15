@@ -108,7 +108,7 @@ class LinkActivity : BaseActivity<Nothing>() {
 //                        AppManager.finishNotTargetActivity(*excludedList.toTypedArray())
 //                    },500)
 //                }
-                AppManager.ensureMainActivityAliveWithFallback(path) {
+                AppManager.ensureMainAliveAndFinishOthers(path) {
                     // 跳转对应页面
                     navigation(path, options = getFadeOptions())
                 }
