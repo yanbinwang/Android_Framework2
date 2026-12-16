@@ -594,7 +594,7 @@ fun View?.hideSoftInputCompat(window: Window) {
 ///**
 // * 废弃 flag 版本：收起 IME [原 hideSoftKeyboard]
 // * 注意：
-// * 1) 使用 HIDE_NOT_ALWAYS，该 flag 已废弃，API36+ 不再生效
+// * 1) 使用 HIDE_NOT_ALWAYS：旧策略，区分 “用户主动唤起” 还是系统自动唤起，该 flag 已废弃 API36+ 不再生效
 // * 2) 仅保留给历史老调用，新增代码不要使用
 // */
 //@Deprecated("仅存量历史场景，新代码禁止调用")
