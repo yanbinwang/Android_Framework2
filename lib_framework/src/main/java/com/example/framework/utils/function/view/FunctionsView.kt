@@ -554,13 +554,20 @@ fun View?.showSoftInputCompat(window: Window) {
  * 依靠 View windowToken 收起 IME [原 closeDecor]
  * 注意：
  * 1) 依赖 view 已经 attach 到窗口，windowToken 有效；已脱离窗口时无效
- * 2) 内部获取系统服务时使用 AppCompatActivity 常量，View 上下文非 Activity 时可能获取不到 IMM
- * 3) 第二个参数传 0，避开废弃的 HIDE_NOT_ALWAYS
+ * 2) 内部获取系统服务使用 View 自身 context
+ * 3) Android B（API 36）及以上：HIDE_IMPLICIT_ONLY / HIDE_NOT_ALWAYS 不再生效，统一按 0 处理
+ * @param flags
+ *  (1) InputMethodManager.HIDE_IMPLICIT_ONLY（值 0x0001）
+ *   只在输入法是隐式唤起（非用户主动点输入框调出）的时候才收键盘。
+ *   如果是用户主动点击输入框弹出来的，带这个 flag 调用 hideSoftInputFromWindow 不会收起
+ *  (2) InputMethodManager.HIDE_NOT_ALWAYS（值 0x0002）
+ *   正常情况下可以收起键盘；但如果这个输入法当初是用 SHOW_FORCED 强制唤起的，那就不收
+ *   不是区分 “用户点的”，官方原文：除非当初是以 SHOW_FORCED 方式显示，否则隐藏
  */
-fun View?.hideSoftInputFromWindow() {
+fun View?.hideSoftInputFromWindow(flags: Int = 0) {
     if (this == null) return
     val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.hideSoftInputFromWindow(windowToken, 0)
+    imm?.hideSoftInputFromWindow(windowToken, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
 }
 
 /**
