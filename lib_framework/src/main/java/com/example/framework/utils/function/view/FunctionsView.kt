@@ -53,6 +53,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.animation.doOnEnd
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
@@ -528,11 +529,18 @@ fun View?.getScreenLocation(): IntArray {
  * 1) 第二个参数 0 对应旧 SHOW_IMPLICIT，新版标记废弃，作为兼容兜底保留
  * 2) view 必须已经 attached 到窗口，否则可能不生效
  * 3) 想要稳定弹出：调用前先 requestFocus，必要时套 post
+ * @param flags
+ *  (1) InputMethodManager.SHOW_IMPLICIT
+ *      隐式唤起：不是用户明确点击输入框触发，是程序自动唤起。
+ *      系统会降低优先级，部分场景可能不弹出；会影响后续 hide 时 HIDE_IMPLICIT_ONLY 的判断
+ *  (2) InputMethodManager.SHOW_FORCED
+ *      强制唤起：提高优先级，强制弹出输入法；
+ *      后续用 HIDE_NOT_ALWAYS 隐藏时，这种方式弹出来的键盘会被保留、不收
  */
-fun View?.showSoftInput() {
+fun View?.showSoftInput(flags: Int = 0) {
     if (this == null) return
     val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.showSoftInput(this, 0)
+    imm?.showSoftInput(this, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
 }
 
 /**
@@ -580,6 +588,25 @@ fun View?.hideSoftInputCompat(window: Window) {
         controller.hide(WindowInsetsCompat.Type.ime())
     } else {
         hideSoftInputFromWindow()
+    }
+}
+
+/**
+ * 可控版切换软键盘：自己判断 IME 可见性，单向调用 show / hide
+ * 替代原生 toggleSoftInput，消除原生状态不确定的坑
+ * 注意：
+ * 1) 依赖 View 已经 attached、rootWindowInsets 可用；未就绪时会默认尝试弹出
+ * 2) 拿到的是布局完成后的状态，无法识别动画进行中的中间状态
+ * 3) 想要稳定弹出，调用前最好保证 View 已经拿到焦点
+ */
+fun View?.toggleSoftInputCompat(window: Window) {
+    this ?: return
+    val insets = ViewCompat.getRootWindowInsets(this)
+    val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    if (imeVisible) {
+        hideSoftInputCompat(window)
+    } else {
+        showSoftInputCompat(window)
     }
 }
 

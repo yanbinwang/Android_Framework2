@@ -224,22 +224,22 @@ interface EditTextImpl {
         editText.clear()
     }
 
-    fun ClearEditText?.showInput(observer: LifecycleOwner) {
+    fun ClearEditText?.showIme() {
         if (this == null) return
-        editText.showIme(observer)
+        editText.showIme()
     }
 
-    fun PasswordEditText?.showInput(observer: LifecycleOwner) {
+    fun PasswordEditText?.showIme() {
         if (this == null) return
-        editText.showIme(observer)
+        editText.showIme()
     }
 
-    fun ClearEditText?.hideKeyboard() {
+    fun ClearEditText?.hideIme() {
         if (this == null) return
         editText.hideIme()
     }
 
-    fun PasswordEditText?.hideKeyboard() {
+    fun PasswordEditText?.hideIme() {
         if (this == null) return
         editText.hideIme()
     }

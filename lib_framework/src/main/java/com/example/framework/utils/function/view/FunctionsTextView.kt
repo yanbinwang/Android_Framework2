@@ -32,7 +32,6 @@ import androidx.annotation.DimenRes
 import androidx.annotation.FontRes
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
 import com.example.framework.utils.BlackListFilter
 import com.example.framework.utils.CjkLetterDigitUnderlineFilter
 import com.example.framework.utils.DecimalInputFilter
@@ -426,10 +425,11 @@ fun EditText?.togglePasswordVisible(): Boolean {
  *     <item name="android:backgroundDimEnabled">false</item>
  * </style>
  */
-fun EditText?.showIme(observer: LifecycleOwner) {
+fun EditText?.showIme() {
     this ?: return
+    val owner = getLifecycleOwner() ?: return
     focus()
-    observer.schedule({
+    owner.schedule({
         showSoftInput()
     }, 200)
 }
