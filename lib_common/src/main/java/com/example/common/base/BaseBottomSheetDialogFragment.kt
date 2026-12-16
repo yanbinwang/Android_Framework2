@@ -16,7 +16,6 @@ import android.widget.EditText
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.databinding.ViewDataBinding
 import androidx.fragment.app.FragmentActivity
@@ -27,7 +26,6 @@ import com.app.hubert.guide.NewbieGuide
 import com.app.hubert.guide.listener.OnGuideChangedListener
 import com.app.hubert.guide.listener.OnPageChangedListener
 import com.app.hubert.guide.model.GuidePage
-import com.example.common.BaseApplication
 import com.example.common.R
 import com.example.common.base.bridge.BaseImpl
 import com.example.common.base.bridge.BaseView
@@ -50,6 +48,7 @@ import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
 import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.value.currentTimeNano
 import com.example.framework.utils.function.value.orFalse
+import com.example.framework.utils.function.view.hideSoftInputFromWindow
 import com.example.framework.utils.logE
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -148,20 +147,9 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         return object : BottomSheetDialog(requireContext(), R.style.TransparentBottomSheetStyle) {
-            override fun dismiss() {
-                hideSoftKeyboard()
-                super.dismiss()
-            }
-
-            protected fun hideSoftKeyboard() {
-                val imm = BaseApplication.instance.applicationContext.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
-                imm?.hideSoftInputFromWindow(mBinding?.root?.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-            }
-
-            /**
-             * 点击EditText之外的部分关闭软键盘
-             */
+            // 点击 EditText 之外的部分关闭软键盘
             private var flagMove = false
+
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 when (ev.action) {
                     MotionEvent.ACTION_DOWN -> flagMove = false
@@ -171,38 +159,41 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
                             val v = currentFocus
                             if (isShouldHideInput(v, ev)) {
                                 clearEditTextFocus(v)
-                                hideInputMethod(v)
+//                                hideInputMethod(v)
+                                v.hideSoftInputFromWindow()
                             }
                             return super.dispatchTouchEvent(ev)
                         }
                     }
                 }
-                // 必不可少，否则所有的组件都不会有TouchEvent了
+                // 必不可少，否则所有的组件都不会有 TouchEvent 了
                 return if (window?.superDispatchTouchEvent(ev).orFalse) true else onTouchEvent(ev)
             }
 
-            protected fun hideInputMethod(v: View?) {
-//                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                val imm = ContextCompat.getSystemService(context, InputMethodManager::class.java)
-                imm?.hideSoftInputFromWindow(v?.windowToken, 0)
+//            protected fun hideInputMethod(v: View?) {
+////                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+//                val imm = ContextCompat.getSystemService(context, InputMethodManager::class.java)
+//                imm?.hideSoftInputFromWindow(v?.windowToken, 0)
+//            }
+
+            override fun dismiss() {
+//                hideSoftKeyboard()
+                mBinding?.root.hideSoftInputFromWindow(InputMethodManager.HIDE_NOT_ALWAYS)
+                super.dismiss()
             }
 
+//            protected fun hideSoftKeyboard() {
+//                val imm = mContext?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+//                imm?.hideSoftInputFromWindow(mBinding?.root?.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
+//            }
+
             /**
-             * 设置EditText失去焦点
+             * 设置 EditText 失去焦点
              */
             private fun clearEditTextFocus(view: View?) {
                 if (view != null && view is EditText) {
                     view.clearFocus()
                 }
-            }
-
-            private fun View.findSpecialEditTextParent(maxTimes: Int): View? {
-                var view = this
-                (0..maxTimes).forEach { i ->
-                    if (view is SpecialEditText) return view
-                    view = view.parent as? View ?: return null
-                }
-                return null
             }
 
             /**
@@ -213,7 +204,7 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
                     val leftTop = intArrayOf(0, 0)
                     val width: Int
                     val height: Int
-                    // 获取输入框当前的location位置
+                    // 获取输入框当前的 location 位置
                     val parent = v.findSpecialEditTextParent(5)
                     if (parent != null) {
                         parent.getLocationInWindow(leftTop)
@@ -228,10 +219,19 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
                     val top = leftTop[1]
                     val bottom = top + height
                     val right = left + width
-                    // 点击的是输入框区域，保留点击EditText的事件
+                    // 点击的是输入框区域，保留点击 EditText 的事件
                     return !(event.rawX.toInt() in left..right && event.rawY.toInt() in top..bottom)
                 }
                 return false
+            }
+
+            private fun View.findSpecialEditTextParent(maxTimes: Int): View? {
+                var view = this
+                (0..maxTimes).forEach { _ ->
+                    if (view is SpecialEditText) return view
+                    view = view.parent as? View ?: return null
+                }
+                return null
             }
         }
     }
