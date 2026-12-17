@@ -439,8 +439,6 @@ fun EditText?.showIme() {
  */
 fun EditText?.hideIme() {
     this ?: return
-//    hideSoftInputFromWindowDeprecatedFlag()
-//    clearFocus()
     hideSoftInputFromWindow()
     clearFocus()
 }
