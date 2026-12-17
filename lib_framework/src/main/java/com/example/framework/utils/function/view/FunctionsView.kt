@@ -592,6 +592,19 @@ fun View?.hideSoftInputCompat(window: Window) {
 }
 
 /**
+ * 封装原生 InputMethodManager.toggleSoftInput
+ * 注意：
+ * 1) 依赖 IMM 内部维护的状态机，存在状态不同步风险，不保证结果符合预期
+ * 2) showFlags：系统判定弹出时使用标记；hideFlags：系统判定收起时使用标记
+ * 3) 新业务优先使用 toggleSoftInputCompat
+ */
+fun View?.toggleSoftInput(showFlags: Int = 0, hideFlags: Int = 0) {
+    this ?: return
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.toggleSoftInput(showFlags, hideFlags)
+}
+
+/**
  * 可控版切换软键盘：自己判断 IME 可见性，单向调用 show / hide
  * 替代原生 toggleSoftInput，消除原生状态不确定的坑
  * 注意：
@@ -609,34 +622,6 @@ fun View?.toggleSoftInputCompat(window: Window) {
         showSoftInputCompat(window)
     }
 }
-
-///**
-// * 切换 IME（软键盘） [原 openDecor]
-// * 先给当前 View 请求焦点，再调用 toggleSoftInput 做键盘切换（有则收起、无则弹出）
-// * 注意：
-// * 1) toggleSoftInput 状态不可控；HIDE_NOT_ALWAYS 标记废弃，API36+ 该 flag 不再生效
-// * 2) 仅保留给历史留言板这类“点击来回切换”场景，新增业务不要使用
-// */
-//@Deprecated("仅存量历史场景，新代码禁止调用")
-//fun View?.toggleSoftInputDeprecatedFlag() {
-//    if (this == null) return
-//    focus()
-//    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-//    imm?.toggleSoftInput(0, InputMethodManager.HIDE_NOT_ALWAYS)
-//}
-//
-///**
-// * 废弃 flag 版本：收起 IME [原 hideSoftKeyboard]
-// * 注意：
-// * 1) 使用 HIDE_NOT_ALWAYS：旧策略，区分 “用户主动唤起” 还是系统自动唤起，该 flag 已废弃 API36+ 不再生效
-// * 2) 仅保留给历史老调用，新增代码不要使用
-// */
-//@Deprecated("仅存量历史场景，新代码禁止调用")
-//fun View?.hideSoftInputFromWindowDeprecatedFlag() {
-//    if (this == null) return
-//    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-//    imm?.hideSoftInputFromWindow(windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-//}
 
 /**
  * 震动
