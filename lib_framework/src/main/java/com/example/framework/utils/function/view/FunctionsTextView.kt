@@ -469,9 +469,11 @@ fun EditText.insertAtCursor(text: String) {
 }
 
 /**
- * 安全选中某个光标
+ * 安全选中光标 / 选中一段文本
+ * @param start 起始位置
+ * @param stop 结束位置；传 null 代表只定位光标
  */
-fun EditText?.setSafeSelection(start: Int, stop: Int? = null) {
+fun EditText?.safeSelection(start: Int, stop: Int? = null) {
     this ?: return
     if (start !in 0..text.length) return
     try {
@@ -489,34 +491,34 @@ fun EditText?.setSafeSelection(start: Int, stop: Int? = null) {
  * 数学计算相关（加减乘除-》取值）
  * EditText.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
  */
-fun EditText?.getNumber(): String {
+fun EditText?.number(): String {
     this ?: return "0"
     return text.toString().ifEmpty { "0" }
 }
 
 fun EditText?.add(number: String?) {
     this ?: return
-    setText(getNumber().add(number))
+    setText(number().add(number))
 }
 
 fun EditText?.subtract(number: String?) {
     this ?: return
-    setText(getNumber().subtract(number))
+    setText(number().subtract(number))
 }
 
 fun EditText?.multiply(number: String?) {
     this ?: return
-    setText(getNumber().multiply(number))
+    setText(number().multiply(number))
 }
 
 fun EditText?.divide(number: String?, scale: Int = 0, roundingMode: RoundingMode = RoundingMode.DOWN) {
     this ?: return
-    setText(getNumber().divide(number, scale, roundingMode))
+    setText(number().divide(number, scale, roundingMode))
 }
 
 fun EditText?.isZero(): Boolean {
     this ?: return false
-    return getNumber() == "0"
+    return number() == "0"
 }
 
 /**

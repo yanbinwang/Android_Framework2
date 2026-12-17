@@ -3,7 +3,6 @@ package com.example.common.widget.textview.edittext
 import android.view.View
 import android.widget.EditText
 import androidx.annotation.StringRes
-import androidx.lifecycle.LifecycleOwner
 import com.example.common.utils.builder.toast
 import com.example.framework.utils.function.value.ELFormat.EMAIL
 import com.example.framework.utils.function.value.ELFormat.MOBILE
@@ -13,7 +12,7 @@ import com.example.framework.utils.function.view.OnMultiTextWatcher
 import com.example.framework.utils.function.view.add
 import com.example.framework.utils.function.view.clear
 import com.example.framework.utils.function.view.divide
-import com.example.framework.utils.function.view.getNumber
+import com.example.framework.utils.function.view.number
 import com.example.framework.utils.function.view.hideIme
 import com.example.framework.utils.function.view.isZero
 import com.example.framework.utils.function.view.multiply
@@ -174,9 +173,9 @@ interface EditTextImpl {
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="控件取值计算/监听等构造函数">
-    fun ClearEditText?.getNumber(): String {
+    fun ClearEditText?.number(): String {
         this ?: return "0"
-        return editText.getNumber()
+        return editText.number()
     }
 
     fun ClearEditText?.add(number: String?) {

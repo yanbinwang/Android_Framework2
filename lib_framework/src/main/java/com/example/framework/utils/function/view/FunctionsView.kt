@@ -596,12 +596,15 @@ fun View?.hideSoftInputCompat(window: Window) {
  * 注意：
  * 1) 依赖 IMM 内部维护的状态机，存在状态不同步风险，不保证结果符合预期
  * 2) showFlags：系统判定弹出时使用标记；hideFlags：系统判定收起时使用标记
- * 3) 新业务优先使用 toggleSoftInputCompat
+ * 3) Android B（API 36）及以上，flag 不再生效，统一传 0
+ * 4) 新业务优先使用 toggleSoftInputCompat
  */
 fun View?.toggleSoftInput(showFlags: Int = 0, hideFlags: Int = 0) {
     this ?: return
+    val relShowFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else showFlags
+    val relHideFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else hideFlags
     val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.toggleSoftInput(showFlags, hideFlags)
+    imm?.toggleSoftInput(relShowFlags, relHideFlags)
 }
 
 /**
