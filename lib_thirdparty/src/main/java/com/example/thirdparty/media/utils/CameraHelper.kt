@@ -33,11 +33,10 @@ import com.otaliastudios.cameraview.controls.Preview
  */
 @SuppressLint("UnspecifiedRegisterReceiverFlag")
 class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver: Boolean = false) : LifecycleEventObserver {
-    private var isPictureShutter = false
+    private var pictureShutterFlag = false // 用于区分部分手机不进入 onPictureShutter 监听
     private var sourcePath: String? = null // 源文件路径 (每次都会覆盖) -> 拍照模式记录的是上一次的图片路径，录像记录的是上一次预创建的路径
     private var cvFinder: CameraView? = null
-    private var onTakePictureListener: OnTakePictureListener? = null
-    private var onTakeVideoListener: OnTakeVideoListener? = null
+    private var listener: OnCameraListener? = null
     private val sound by lazy { MediaActionSound() }
     private val receiver by lazy { KeyEventReceiver() }
     private val context get() = cvFinder?.context
@@ -48,39 +47,39 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
 
     /**
      * 绑定页面
-     *     <com.otaliastudios.cameraview.CameraView
-     *             android:id="@+id/camera"
-     *             android:layout_width="match_parent"
-     *             android:layout_height="match_parent"
-     *             app:cameraAutoFocusMarker="@string/cameraview_default_autofocus_marker"
-     *             app:cameraAutoFocusResetDelay="1"
-     *             app:cameraGestureLongTap="autoFocus"
-     *             app:cameraGesturePinch="zoom"
-     *             app:cameraGestureTap="autoFocus"
-     *             app:cameraMode="picture" />
+     * <com.otaliastudios.cameraview.CameraView
+     *     android:id="@+id/camera"
+     *     android:layout_width="match_parent"
+     *     android:layout_height="match_parent"
+     *     app:cameraAutoFocusMarker="@string/cameraview_default_autofocus_marker"
+     *     app:cameraAutoFocusResetDelay="1"
+     *     app:cameraGestureLongTap="autoFocus"
+     *     app:cameraGesturePinch="zoom"
+     *     app:cameraGestureTap="autoFocus"
+     *     app:cameraMode="picture" />
      *
-     *     <com.otaliastudios.cameraview.CameraView
-     *         android:id="@+id/camera"
-     *         android:layout_width="match_parent"
-     *         android:layout_height="match_parent"
-     *         app:cameraAutoFocusMarker="@string/cameraview_default_autofocus_marker"
-     *         app:cameraAutoFocusResetDelay="1"
-     *         app:cameraGestureLongTap="autoFocus"
-     *         app:cameraGesturePinch="zoom"
-     *         app:cameraGestureTap="autoFocus"
-     *         app:cameraMode="video"
-     *         app:cameraVideoCodec="h264" />
+     * <com.otaliastudios.cameraview.CameraView
+     *     android:id="@+id/camera"
+     *     android:layout_width="match_parent"
+     *     android:layout_height="match_parent"
+     *     app:cameraAutoFocusMarker="@string/cameraview_default_autofocus_marker"
+     *     app:cameraAutoFocusResetDelay="1"
+     *     app:cameraGestureLongTap="autoFocus"
+     *     app:cameraGesturePinch="zoom"
+     *     app:cameraGestureTap="autoFocus"
+     *     app:cameraMode="video"
+     *     app:cameraVideoCodec="h264" />
      */
-    fun bind(cvFinder: CameraView?) {
+    fun bind(cvFinder: CameraView) {
         this.cvFinder = cvFinder
-        cvFinder?.apply {
+        cvFinder.apply {
             // 绑定生命周期
             setLifecycleOwner(observer)
             // 是否保持屏幕高亮
             keepScreenOn = true
             // 录像是否录制声音
             playSounds = true
-            // 禁止掉换
+            // 不跟随设备原始方向，由相机内部管理预览方向
             useDeviceOrientation = false
             // 录制开启声音
             audio = Audio.ON
@@ -92,63 +91,61 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
             facing = Facing.BACK
             // 闪光灯自动
             flash = Flash.AUTO
-            // 区分页面传入的相机view属于哪种模式
+            // 区分页面传入的相机 view 属于哪种模式
             if (mode == Mode.PICTURE) {
                 addCameraListener(object : CameraListener() {
                     override fun onPictureShutter() {
                         super.onPictureShutter()
-                        isPictureShutter = true
-                        onTakePictureListener?.onShutter()
+                        pictureShutterFlag = true
+                        listener?.onShutter()
                     }
 
                     override fun onPictureTaken(result: PictureResult) {
                         super.onPictureTaken(result)
-                        // 部分手机不会进入onPictureShutter监听
-                        if (!isPictureShutter) {
-                            onTakePictureListener?.onShutter()
+                        // 部分手机不会进入 onPictureShutter 监听
+                        if (!pictureShutterFlag) {
+                            listener?.onShutter()
                         }
-                        // 在sd卡的Picture文件夹下创建对应的文件
+                        // 在 sd 卡的 Picture 文件夹下创建对应的文件
                         val outputFile = StorageUtil.getOutputFile(IMAGE)
                         if (null != outputFile) {
+                            // 内部通过 Handler 产生文件
                             result.toFile(outputFile) {
                                 if (it?.exists().orFalse) {
                                     sourcePath = it?.absolutePath
-                                    onTakePictureListener?.onTaken(sourcePath)
+                                    listener?.onTaken(sourcePath)
                                 } else {
-                                    onTakePictureListener?.onTaken(null)
+                                    listener?.onTaken(null)
                                 }
                             }
                         } else {
-                            onTakePictureListener?.onTaken(null)
+                            listener?.onTaken(null)
                         }
                     }
                 })
             } else {
                 addCameraListener(object : CameraListener() {
-                    // startVideo正式开启录制
+                    // startVideo 正式开启录制
                     override fun onVideoRecordingStart() {
                         super.onVideoRecordingStart()
-                        onTakeVideoListener?.onRecordingStart(sourcePath)
+                        listener?.onRecordingStart(sourcePath)
                     }
 
-                    // stopVideo方法按下后会触发，此刻可能正在处理录制的文件，onVideoTaken并不会立刻调取
+                    // stopVideo 方法按下后会触发，此刻可能正在处理录制的文件 onVideoTaken 并不会立刻调取
                     override fun onVideoRecordingEnd() {
                         super.onVideoRecordingEnd()
-                        onTakeVideoListener?.onRecordingEnd()
+                        listener?.onRecordingEnd()
                     }
 
                     // 正式完成录制的回调，获取路径
                     override fun onVideoTaken(result: VideoResult) {
                         super.onVideoTaken(result)
-                        onTakeVideoListener?.onTaken(result.file.path)
+                        listener?.onTaken(result.file.path)
                     }
                 })
             }
         }
         if (hasReceiver) {
-//            val intentFilter = IntentFilter()
-//            intentFilter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
-//            mContext?.registerReceiver(eventReceiver, intentFilter)
             context.doOnReceiver(observer, receiver, IntentFilter().apply {
                 addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
                 addAction(Intent.ACTION_SCREEN_ON)
@@ -192,15 +189,12 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
         if (cvFinder?.facing == Facing.FRONT) {
             R.string.cameraFlashError.toast()
         } else {
-            cvFinder?.let {
-                it.flash = if (it.flash == Flash.TORCH) {
-                    Flash.OFF
-                } else {
-                    Flash.TORCH
-                }
+            cvFinder?.flash = if (cvFinder?.flash == Flash.TORCH) {
+                Flash.OFF
+            } else {
+                Flash.TORCH
             }
-            onTakePictureListener?.onFlash(cvFinder?.flash == Flash.TORCH)
-            onTakeVideoListener?.onFlash(cvFinder?.flash == Flash.TORCH)
+            listener?.onFlash(cvFinder?.flash == Flash.TORCH)
         }
     }
 
@@ -211,8 +205,7 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
         if (isTaking()) return
         if (cvFinder?.facing == Facing.BACK) {
             cvFinder?.flash = Flash.OFF
-            onTakePictureListener?.onFlash(false)
-            onTakeVideoListener?.onFlash(false)
+            listener?.onFlash(false)
         }
     }
 
@@ -224,14 +217,12 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
             R.string.cameraPictureShutter.toast()
             return
         }
-        cvFinder?.let {
-            sound.play(MediaActionSound.SHUTTER_CLICK)
-            isPictureShutter = false
-            if (snapshot) {
-                it.takePictureSnapshot()
-            } else {
-                it.takePicture()
-            }
+        sound.play(MediaActionSound.SHUTTER_CLICK)
+        pictureShutterFlag = false
+        if (snapshot) {
+            cvFinder?.takePictureSnapshot()
+        } else {
+            cvFinder?.takePicture()
         }
     }
 
@@ -243,18 +234,16 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
             R.string.cameraVideoShutter.toast()
             return
         }
-        cvFinder?.let {
-            val outputFile = StorageUtil.getOutputFile(VIDEO)
-            if (null != outputFile) {
-                sourcePath = outputFile.absolutePath
-                if (snapshot) {
-                    it.takeVideoSnapshot(outputFile)
-                } else {
-                    it.takeVideo(outputFile)
-                }
+        val outputFile = StorageUtil.getOutputFile(VIDEO)
+        if (null != outputFile) {
+            sourcePath = outputFile.absolutePath
+            if (snapshot) {
+                cvFinder?.takeVideoSnapshot(outputFile)
             } else {
-                onTakeVideoListener?.onTaken(null)
+                cvFinder?.takeVideo(outputFile)
             }
+        } else {
+            listener?.onTaken(null)
         }
     }
 
@@ -268,63 +257,42 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
     /**
      * 设置监听
      */
-    fun setOnTakePictureListener(onTakePictureListener: OnTakePictureListener) {
-        this.onTakePictureListener = onTakePictureListener
+    fun setOnCameraListener(listener: OnCameraListener) {
+        this.listener = listener
     }
 
-    fun setOnTakeVideoListener(onTakeVideoListener: OnTakeVideoListener) {
-        this.onTakeVideoListener = onTakeVideoListener
-    }
-
-    interface OnTakePictureListener {
+    interface OnCameraListener {
         /**
-         * 开始存储
+         * 开始存储 [拍照]
          */
-        fun onShutter()
+        fun onShutter() {}
 
         /**
-         * 拿取到文件
+         * 开始录制 -> 返回路径可以开一个协程或者计时器实时监控文件大小 [录像]
          */
-        fun onTaken(sourcePath: String?)
+        fun onRecordingStart(sourcePath: String?) {}
 
         /**
-         * 闪光灯开关
+         * 停止录制 -> 开始存储 [录像]
          */
-        fun onFlash(isOpen: Boolean)
-    }
-
-    interface OnTakeVideoListener {
-        /**
-         * 开始录制->返回路径可以开一个协程或者计时器实时监控文件大小
-         */
-        fun onRecordingStart(sourcePath: String?)
+        fun onRecordingEnd() {}
 
         /**
-         * 开始存储
+         * 拿取到文件 [拍照 / 录像]
          */
-        fun onRecordingEnd()
+        fun onTaken(sourcePath: String?) {}
 
         /**
-         * 拿取到文件
+         * 闪光灯开关 [拍照 / 录像]
          */
-        fun onTaken(sourcePath: String?)
-
-        /**
-         * 闪光灯开关
-         */
-        fun onFlash(isOpen: Boolean)
+        fun onFlash(isOpen: Boolean) {}
     }
 
     override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
         when (event) {
             Lifecycle.Event.ON_PAUSE -> closeFlash()
             Lifecycle.Event.ON_DESTROY -> {
-//                if (hasReceiver.orFalse) {
-//                    try {
-//                        mContext?.unregisterReceiver(eventReceiver)
-//                    } catch (_: Exception) {
-//                    }
-//                }
+                sound.release()
                 cvFinder?.clearCameraListeners()
                 cvFinder = null
                 source.lifecycle.removeObserver(this)

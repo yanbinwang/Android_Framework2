@@ -18,7 +18,9 @@ class KeyEventReceiver : BroadcastReceiver() {
         when (action) {
             /**
              * 请求关闭临时系统对话框广播
-             * 接收 ACTION_CLOSE_SYSTEM_DIALOGS 广播不需要申请 BROADCAST_CLOSE_SYSTEM_DIALOGS 权限（该权限仅用于发送此广播），接收时无需额外权限。
+             * 注意：
+             * 1) 接收 ACTION_CLOSE_SYSTEM_DIALOGS 不需要申请 BROADCAST_CLOSE_SYSTEM_DIALOGS 权限（该权限仅用于发送此广播）接收时无需额外权限
+             * 2) 接收 ACTION_CLOSE_SYSTEM_DIALOGS 及 reason 字段在部分新版/定制 ROM 可能不触发，仅作为辅助兜底
              */
             Intent.ACTION_CLOSE_SYSTEM_DIALOGS -> {
                 /**
