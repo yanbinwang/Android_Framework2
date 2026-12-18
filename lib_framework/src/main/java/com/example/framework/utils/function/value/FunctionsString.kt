@@ -115,17 +115,40 @@ fun String?.unicodeDecode(): String? {
 
 /**
  * 千分位格式
- * 10000 -> 10,000
+ * 规则：绝对值小于 1000 不添加逗号；大于等于 1000 整数部分每三位加逗号，小数部分原样保留
+ * 10000     -> 10,000
+ * 12345.67  -> 12,345.67
+ * -12345.67 -> -12,345.67
+ * 999       -> 999
+ * -999      -> -999
  */
 fun String?.thousandsFormat(): String {
+    // 空值兜底返回 "0"
     this ?: return "0"
-    if (numberCompareTo("1000") == -1) return this
-    val list = split(".")
-    val text = if (list.safeSize > 1) list.safeGet(0) else this
-    val tmp = StringBuffer().append(text).reverse()
-    val retNum = Pattern.compile("(\\d{3})(?=\\d)").matcher(tmp.toString()).replaceAll("$1,")
-    val value = StringBuffer().append(retNum).reverse().toString()
-    return if (list.safeSize > 1) "${value}.${list.safeGet(1)}" else value
+    // 判断是否为负数
+    val isNegative = this.startsWith('-')
+    // 剥离负号，拿到绝对值字符串用于后续格式化
+    val absoluteNumber = if (isNegative) this.drop(1) else this
+    // 绝对值小于 1000，不需要千分位，直接返回原始字符串（保留负号）
+    if (absoluteNumber.numberCompareTo("1000") == -1) return this
+    // 按小数点分割整数部分、小数部分
+    val numberPartList = absoluteNumber.split(".")
+    // 取出整数部分
+    val integerPart = if (numberPartList.safeSize > 1) numberPartList.safeGet(0) else absoluteNumber
+    // 反转整数字符串，方便正则从后往前每三位插入逗号
+    val reversedIntegerBuf = StringBuffer().append(integerPart).reverse()
+    // 正则：匹配连续三位数字，后面还有数字时，在这一组后面追加逗号
+    val formattedReversedNumber = Pattern.compile("(\\d{3})(?=\\d)").matcher(reversedIntegerBuf.toString()).replaceAll("$1,")
+    // 再次反转，还原成正常顺序的带逗号整数部分
+    val formattedIntegerPart = StringBuffer(formattedReversedNumber).reverse().toString()
+    // 拼接结果：存在小数部分则原样拼接回去
+    var resultNumber = formattedIntegerPart
+    if (numberPartList.safeSize > 1) {
+        val decimalPart = numberPartList.safeGet(1)
+        resultNumber = "$resultNumber.$decimalPart"
+    }
+    // 如果原数是负数，补回负号
+    return if (isNegative) "-${resultNumber}" else resultNumber
 }
 
 /**

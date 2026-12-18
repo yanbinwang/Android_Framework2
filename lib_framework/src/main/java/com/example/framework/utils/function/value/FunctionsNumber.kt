@@ -404,7 +404,7 @@ fun Number?.toFixedWithoutZero(fixed: Int = 1, keepTrailingZeros: Boolean = true
 }
 
 /**
- * 去除所有小数的0
+ * 去除所有小数的 0
  * 1.0000000->1
  */
 fun String?.removeEndZero(): String {
@@ -418,25 +418,30 @@ fun String?.removeEndZero(): String {
 }
 
 /**
- * 获取小数位
+ * 获取小数位数
+ * "123"     → 0
+ * "123.0"   → 0
+ * "123.450" → 2
+ * "123."    → 0
  */
 fun String?.numberDigits(): Int {
+    // 空字符串直接返回 0
     this ?: return 0
-    val dotIndex = this.indexOf('.')
-    // 判断小数点是否存在，且是否在字符串末尾
-    if (dotIndex != -1 && dotIndex == this.length - 1) {
-        // 返回非 0 即可，触发后续清空逻辑（无需纠结具体数字，核心是标记为非法）
-        return 1
-    }
-    // 如果没有找到小数点（dotIndex == -1），说明没有小数部分返回 0 ，否则使用 drop 方法去掉小数点及其前面的部分，然后获取剩余字符串的长度
-    return if (dotIndex == -1) 0 else this.drop(dotIndex + 1).length
+    // 去除小数末尾无意义的 0，得到化简后的数值文本
+    val number = removeEndZero()
+    // 查找小数点下标
+    val dotIndex = number.indexOf('.')
+    // 没有小数点，或者小数点在末尾（如 "123."），小数位为 0
+    if (dotIndex == -1 || dotIndex == number.length - 1) return 0
+    // 截取小数点后面的字符，返回长度
+    return number.drop(dotIndex + 1).length
 }
 
 /**
- * val a= bd1.compareTo(bd2)
- * a = -1,表示bd1小于bd2
- * a = 0,表示bd1等于bd2
- * a = 1,表示bd1大于bd2
+ * val a = bd1.compareTo(bd2)
+ * a = -1,表示 bd1 小于 bd2
+ * a = 0,表示 bd1 等于 bd2
+ * a = 1,表示 bd1 大于 bd2
  */
 fun String?.numberCompareTo(number: String?): Int {
     return toSafeBigDecimal().compareTo(number.toSafeBigDecimal())
