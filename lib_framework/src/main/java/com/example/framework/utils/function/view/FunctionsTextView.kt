@@ -167,17 +167,18 @@ fun TextView?.randomTextColor() {
 }
 
 /**
- * 通过 dimens.xml（里面写 pt/dp/sp 都行，AutoSize 适配） 中定义的资源 ID，给 TextView 设置文字大小
- * 不管资源里写的是什么单位，最终都转成像素（PX）给 TextView 用
+ * 通过 dimens.xml（pt/dp/sp 皆可，AutoSize 适配）中定义的资源 ID，给 TextView 设置文字大小，不管资源里写的是什么单位，最终都转成像素（PX）给 TextView 用
  *
  * setTextSize(TypedValue.COMPLEX_UNIT_PX, ...)：
- * 第一个参数 TypedValue.COMPLEX_UNIT_PX 明确告诉系统：“后面的数值单位是像素”。
- * 因此，TextView 会直接使用转换后的像素值设置文字大小。
+ * 第一个参数 TypedValue.COMPLEX_UNIT_PX 明确告诉系统：“后面的数值单位是像素”。因此，TextView 会直接使用转换后的像素值设置文字大小
  *
  * context.resources.getDimension(res)：
- * 从资源中获取尺寸值，自动将资源中定义的单位（dimes用的 pt）转换为 PX（像素）。
- * 举例：若 dimens.xml 中是 <dimen name="textSize12">12pt</dimen>，
- * getDimension 会根据当前设备的屏幕密度，把 12pt 转换为对应的像素值（比如在某设备上可能是 24px）。
+ * 从资源中获取尺寸值，自动将资源中定义的单位（dimes用的 pt）转换为 PX（像素）
+ * 举例：若 dimens.xml 中是 <dimen name="textSize12">12pt</dimen>，则 getDimension(..) 会根据当前设备的屏幕密度，把 12pt 转换为对应的像素值（比如在某设备上可能是 24px）
+ *
+ * 示例：
+ * <dimen name="text_size_title">18pt</dimen>
+ * titleView.textSize(R.dimen.text_size_title)
  */
 fun TextView?.textSize(@DimenRes res: Int) {
     this ?: return
@@ -187,7 +188,13 @@ fun TextView?.textSize(@DimenRes res: Int) {
 /**
  * 项目 UI 还原专用，直接用 pt / dp 计算后的像素
  * 直接接收一个像素值（PX），并将其设置为 TextView 的文字大小
- * 使用扩展函数12.pt传入的话,会以设计图换算后的值为准设置给 TextView 用
+ * 使用扩展函数 12.pt 传入的话，会以设计图换算后的值为准设置给 TextView 用
+ *
+ * 示例：
+ * // 设计稿中的 12dp，经过 AutoSize / 窗口宽度换算后得到 PX
+ * titleView.pxTextSize(12.ptFloat)
+ * // 也可以直接传入已经计算好的像素值
+ * titleView.pxTextSize(36f)
  */
 fun TextView?.pxTextSize(size: Float) {
     this ?: return
@@ -197,6 +204,10 @@ fun TextView?.pxTextSize(size: Float) {
 /**
  * 系统标准 sp 字体（跟随系统设置）
  * 将 value 按 SP 单位，结合当前页面的屏幕参数，转换为 PX
+ *
+ * 示例：
+ * // 按当前页面的屏幕参数，将 16sp 转换为 PX 后设置
+ * titleView.spTextSize(16f)
  */
 fun TextView?.spTextSize(value: Float) {
     this ?: return
@@ -208,7 +219,7 @@ fun TextView?.spTextSize(value: Float) {
 
 /**
  * 给 TextView 设置上下左右图片
- * drawables集合内引用drawable()扩展函数,加了mutate()安全隔离
+ * drawables 集合内引用 drawable() 扩展函数，加了 mutate() 安全隔离
  */
 fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, width: Int?, height: Int?, @ColorInt tintColor: Int?) {
     if (this == null || drawables.size != 4) return
