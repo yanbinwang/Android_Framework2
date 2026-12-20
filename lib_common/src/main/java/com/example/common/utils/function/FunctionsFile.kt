@@ -534,10 +534,10 @@ fun File.getAllFilePathsRecursively(): List<String> {
  */
 fun Uri?.getRealSourceSuffix(context: Context?): String {
     this ?: return ""
-    val mContext = context ?: BaseApplication.instance.applicationContext
-    // 从媒体库DISPLAY_NAME中提取原始后缀
+    val appContext = context ?: BaseApplication.instance.applicationContext
+    // 从媒体库 DISPLAY_NAME 中提取原始后缀
     val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
-    mContext.contentResolver.query(this, projection, null, null, null)?.use { cursor ->
+    appContext.contentResolver.query(this, projection, null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {
             val displayName = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME))
             // 增加非空、长度校验，避免索引越界
@@ -550,33 +550,33 @@ fun Uri?.getRealSourceSuffix(context: Context?): String {
                     if (suffix.matches(Regex("\\.(jpg|jpeg|png|bmp|webp)", RegexOption.IGNORE_CASE))) {
                         return suffix
                     }
-                    // 非图片文件跳过正则后，直接返回从DISPLAY_NAME提取的原始后缀
+                    // 非图片文件跳过正则后，直接返回从 DISPLAY_NAME 提取的原始后缀
                     return suffix
                 }
             }
         }
     }
-    // 通过MIME类型映射后缀（非图片默认兜底为通用二进制类型）
-    val mimeType = mContext.contentResolver.getType(this) ?: "application/octet-stream"
-    // 判断是否为图片MIME类型
+    // 通过 MIME 类型映射后缀（非图片默认兜底为通用二进制类型）
+    val mimeType = appContext.contentResolver.getType(this) ?: "application/octet-stream"
+    // 判断是否为图片 MIME 类型
     val isImageMime = mimeType.startsWith("image/")
     val extension = if (isImageMime) {
-        // 图片文件：保留原有图片MIME映射逻辑
+        // 图片文件：保留原有图片 MIME 映射逻辑
         when (mimeType) {
             "image/webp" -> "webp"
             "image/bmp" -> "bmp"
             else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "jpg"
         }
     } else {
-        // 非图片文件：通用MIME类型映射，返回真实后缀，不兜底为图片格式
+        // 非图片文件：通用 MIME 类型映射，返回真实后缀，不兜底为图片格式
         MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "tmp"
     }
     val standardSuffix = ".${extension.lowercase()}"
-    // 图片文件：保留二进制头部校验（非图片文件无需此步骤，直接返回standardSuffix）
+    // 图片文件：保留二进制头部校验（非图片文件无需此步骤，直接返回 standardSuffix）
     if (!isImageMime) return standardSuffix
     // 二进制头部校验（仅图片文件执行）
     return try {
-        mContext.contentResolver.openInputStream(this)?.use { input ->
+        appContext.contentResolver.openInputStream(this)?.use { input ->
             val headerBytes = ByteArray(4)
             val readLength = input.read(headerBytes)
             if (readLength >= 4) {
@@ -606,13 +606,15 @@ fun Uri?.getFileFromUri(context: Context?): File? {
 
 fun String?.getFileFromUri(context: Context?): File? {
     this ?: return null
+    val appContext = context ?: BaseApplication.instance.applicationContext
     val uri = toUri()
     if (uri.path.isNullOrEmpty()) return null
-    val mContext = context ?: BaseApplication.instance.applicationContext
     return when {
         // file:// 协议：本地文件（私有/低版本公共目录）
         uri.scheme == "file" -> {
-            File(this).takeIf { it.exists() && it.canRead() }
+            File(this).takeIf {
+                it.exists() && it.canRead()
+            }
         }
         // http/https 协议：网络文件（直接返回null，提示需下载）
         uri.scheme == "http" || uri.scheme == "https" -> {
@@ -625,20 +627,20 @@ fun String?.getFileFromUri(context: Context?): File? {
                 // 外接存储文件：content://com.android.externalstorage.documents
                 "com.android.externalstorage.documents" -> getFileFromExternalStorageDoc(uri)
                 // 系统下载目录文件：content://com.android.providers.downloads.documents
-                "com.android.providers.downloads.documents" -> getFileFromDownloadDoc(mContext, uri)
+                "com.android.providers.downloads.documents" -> getFileFromDownloadDoc(appContext, uri)
                 // 谷歌相册文件：content://com.google.android.apps.photos.content
-                "com.google.android.apps.photos.content" -> getFileFromCloudAlbum(mContext, uri, "google_album_")
+                "com.google.android.apps.photos.content" -> getFileFromCloudAlbum(appContext, uri, "google_album_")
                 // 微信文件：content://com.tencent.mm.opensdk.fileprovider
-                "com.tencent.mm.opensdk.fileprovider" -> getFileFromCloudAlbum(mContext, uri, "wechat_file_")
+                "com.tencent.mm.opensdk.fileprovider" -> getFileFromCloudAlbum(appContext, uri, "wechat_file_")
                 // 邮件附件等其他content子类型：通过流转临时文件
-                else -> getFileFromCommonContent(mContext, uri)
+                else -> getFileFromCommonContent(appContext, uri)
             }
         }
         // document:// 协议：文件管理器选择的文件（SAF框架）
         DocumentsContract.isDocumentUri(context, uri) -> {
-            getFileFromDocumentUri(mContext, uri)
+            getFileFromDocumentUri(appContext, uri)
         }
-        // 其他协议（如android.resource://）：无法转File，返回null
+        // 其他协议（如android.resource://）：无法转 File，返回 null
         else -> null
     }
 }
@@ -655,7 +657,9 @@ private fun getFileFromExternalStorageDoc(uri: Uri): File? {
     } else {
         "/storage/${split[0]}/${split[1]}"
     }
-    return File(filePath).takeIf { it.exists() }
+    return File(filePath).takeIf {
+        it.exists()
+    }
 }
 
 /**
@@ -667,7 +671,7 @@ private fun getFileFromDownloadDoc(context: Context, uri: Uri): File? {
         // 直接路径
         File(docId.replace("raw:", "")).takeIf { it.exists() }
     } else {
-        // 媒体类型文件，复用MediaStore逻辑
+        // 媒体类型文件，复用 MediaStore 逻辑
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             getFileFromContentUriQPlus(context, uri)
         } else {
@@ -677,7 +681,7 @@ private fun getFileFromDownloadDoc(context: Context, uri: Uri): File? {
 }
 
 /**
- * 云相册/第三方App文件（谷歌相册、微信等，通过流转临时文件）
+ * 云相册/第三方 App 文件（谷歌相册、微信等，通过流转临时文件）
  * 1) Android 10+ 开启 Scoped Storage 后，App 无法直接访问「其他 App 私有目录」「媒体库非应用私有目录」的文件（比如微信保存的图片、谷歌相册的图片）
  * 2) 只能通过 ContentResolver.openInputStream(uri) 读取文件内容，无法直接获取源文件的真实路径。
  * 3) 把源文件内容拷贝到 App 缓存目录（生成 .tmp 文件），拿到一个可直接操作的 File 对象（上传、解析等）。
@@ -705,11 +709,11 @@ private fun getFileFromCloudAlbum(context: Context, uri: Uri, prefix: String): F
             FileOutputStream(tempTmpFile).use { output ->
                 input.copyTo(output)
             }
-            // 重命名文件：将.tmp替换为真实后缀（避免文件名冲突）
+            // 重命名文件：将 .tmp 替换为真实后缀（避免文件名冲突）
             val realFileName = prefix + System.currentTimeMillis() + realSuffix
             val realFile = File(context.cacheDir, realFileName)
             val renameSuccess = tempTmpFile.renameTo(realFile)
-            // 返回重命名后的真实后缀文件（重命名失败则返回原.tmp文件）
+            // 返回重命名后的真实后缀文件（重命名失败则返回原 .tmp 文件）
             if (renameSuccess) {
                 // 设置JVM退出自动删除
                 realFile.deleteOnExit()
@@ -725,7 +729,7 @@ private fun getFileFromCloudAlbum(context: Context, uri: Uri, prefix: String): F
 }
 
 /**
- * 普通content://文件（媒体/共享文件）
+ * 普通 content:// 文件（媒体/共享文件）
  */
 private fun getFileFromCommonContent(context: Context, uri: Uri): File? {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -736,7 +740,7 @@ private fun getFileFromCommonContent(context: Context, uri: Uri): File? {
 }
 
 /**
- * 适配：document:// 协议文件
+ * 适配 document:// 协议文件
  */
 private fun getFileFromDocumentUri(context: Context, uri: Uri): File? {
     val docId = DocumentsContract.getDocumentId(uri)
@@ -758,7 +762,7 @@ private fun getFileFromDocumentUri(context: Context, uri: Uri): File? {
 }
 
 /**
- * Android 10+ 从ContentUri获取文件（无_data依赖）
+ * Android 10+ 从 ContentUri 获取文件（无 _data 依赖）
  */
 private fun getFileFromContentUriQPlus(context: Context, uri: Uri): File? {
     val projection = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME)
@@ -768,21 +772,25 @@ private fun getFileFromContentUriQPlus(context: Context, uri: Uri): File? {
             val displayName = cursor.getString(cursor.getColumnIndexOrThrow(projection[1]))
             val publicDir = context.externalMediaDirs.firstOrNull()?.parent?.replace("/Android/media/${context.packageName}", "") ?: "/storage/emulated/0"
             val filePath = "$publicDir/$relativePath/$displayName"
-            return File(filePath).takeIf { it.exists() }
+            return File(filePath).takeIf {
+                it.exists()
+            }
         }
     }
     return null
 }
 
 /**
- * 低版本（Android < 10）从ContentUri获取文件
+ * 低版本（Android < 10）从 ContentUri 获取文件
  */
 private fun getFileFromContentUriLegacy(context: Context, uri: Uri): File? {
     val projection = arrayOf(MediaStore.MediaColumns.DATA)
     context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
         if (cursor.moveToFirst()) {
             val filePath = cursor.getString(cursor.getColumnIndexOrThrow(projection[0]))
-            return File(filePath).takeIf { it.exists() }
+            return File(filePath).takeIf {
+                it.exists()
+            }
         }
     }
     return null

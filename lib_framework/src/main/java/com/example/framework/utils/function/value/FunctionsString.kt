@@ -16,7 +16,7 @@ import kotlin.math.pow
 
 /**
  * 将 字节数组 转换成 Base64 编码
- * 用Base64.DEFAULT模式会导致加密的text下面多一行（在应用中显示是这样）
+ * 用 Base64.DEFAULT 模式会导致加密的 text 下面多一行（在应用中显示是这样）
  */
 fun ByteArray?.base64EncodeToString(flags: Int = Base64.NO_WRAP): String {
     this ?: return ""
@@ -29,15 +29,15 @@ fun ByteArray?.base64Encode(flags: Int = Base64.NO_WRAP): ByteArray {
 }
 
 /**
- * 将 Base64 字符串 解码成 字节数组
+ * 将 Base64 字符串解码成字节数组
  */
 fun String?.base64Decode(flags: Int = Base64.NO_WRAP): ByteArray {
-    this ?: return "".toByteArray()
+    this ?: return ByteArray(0)
     return Base64.decode(this, flags)
 }
 
 /**
- * Uri编码
+ * Uri 编码
  */
 fun String?.uriEncode(): String? {
     this ?: return null
@@ -45,7 +45,7 @@ fun String?.uriEncode(): String? {
 }
 
 /**
- * Uri解码
+ * Uri 解码
  */
 fun String?.uriDecode(): String? {
     this ?: return null
@@ -56,6 +56,7 @@ fun String?.uriDecode(): String? {
  * Unicode 编码转字符串
  * 支持 Unicode 编码和普通字符混合的字符串
  * @return 解码后的字符串
+ * \u4f60\u597d -> 你好
  */
 fun String?.unicodeDecode(): String? {
     this ?: return null
@@ -175,7 +176,7 @@ fun String.limitLength(maxLength: Int = 3500): String {
 }
 
 /**
- * 富文本转化Spannable
+ * 富文本转化 Spannable
  */
 fun String?.htmlToSpanned(): Spanned? {
     this ?: return null
@@ -214,7 +215,7 @@ fun String?.urlParam(paramName: String): String {
  * @param value 参数值，为空/空白不追加
  * @return 追加参数后的新 URL；条件不满足返回原 URL
  */
-fun String?.withUrlParam(key: String?, value: String?): String? {
+fun String?.appendUrlParam(key: String?, value: String?): String? {
     if (this.isNullOrEmpty() || key.isNullOrBlank() || value.isNullOrBlank()) {
         return this
     }
