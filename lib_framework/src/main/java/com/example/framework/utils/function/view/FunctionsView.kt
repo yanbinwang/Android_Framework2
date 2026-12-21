@@ -469,22 +469,20 @@ inline fun <T : View> T?.doOnAttach(crossinline listener: (T) -> Unit) {
         return
     }
     // 如果视图还未附加到窗口，添加监听
-    targetView.addOnAttachStateChangeListener(
-        object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) {
-                v.removeOnAttachStateChangeListener(this)
-                // View 归属的 Activity 已经销毁，不再执行业务回调
-                if (hostAct?.isDestroyed == true || hostAct?.isFinishing == true) {
-                    return
-                }
-                listener(targetView)
+    targetView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            v.removeOnAttachStateChangeListener(this)
+            // View 归属的 Activity 已经销毁，不再执行业务回调
+            if (hostAct?.isDestroyed == true || hostAct?.isFinishing == true) {
+                return
             }
-
-            override fun onViewDetachedFromWindow(v: View) {
-                v.removeOnAttachStateChangeListener(this)
-            }
+            listener(targetView)
         }
-    )
+
+        override fun onViewDetachedFromWindow(v: View) {
+            v.removeOnAttachStateChangeListener(this)
+        }
+    })
 }
 
 /**
