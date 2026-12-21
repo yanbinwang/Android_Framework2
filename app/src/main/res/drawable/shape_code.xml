@@ -4,6 +4,10 @@
 
     <solid android:color="@color/bgCode" />
 
+    <stroke
+        android:width="2pt"
+        android:color="@color/strokeCodeNormal" />
+
     <corners android:radius="6pt" />
 
 </shape>

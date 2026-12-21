@@ -3,8 +3,7 @@ package com.example.common.widget.textview.edittext
 import android.view.View
 import android.widget.EditText
 import androidx.annotation.StringRes
-import androidx.lifecycle.LifecycleOwner
-import com.example.common.utils.builder.shortToast
+import com.example.common.utils.builder.toast
 import com.example.framework.utils.function.value.ELFormat.EMAIL
 import com.example.framework.utils.function.value.ELFormat.MOBILE
 import com.example.framework.utils.function.value.ELFormat.PASSWORD
@@ -13,12 +12,12 @@ import com.example.framework.utils.function.view.OnMultiTextWatcher
 import com.example.framework.utils.function.view.add
 import com.example.framework.utils.function.view.clear
 import com.example.framework.utils.function.view.divide
-import com.example.framework.utils.function.view.getNumber
-import com.example.framework.utils.function.view.hideKeyboard
+import com.example.framework.utils.function.view.number
+import com.example.framework.utils.function.view.hideIme
 import com.example.framework.utils.function.view.isZero
 import com.example.framework.utils.function.view.multiply
 import com.example.framework.utils.function.view.onDone
-import com.example.framework.utils.function.view.showInput
+import com.example.framework.utils.function.view.showIme
 import com.example.framework.utils.function.view.subtract
 import java.math.RoundingMode
 
@@ -46,7 +45,7 @@ interface EditTextImpl {
         return if (!isNullOrEmpty()) {
             true
         } else {
-            if (-1 != res) res.shortToast()
+            if (-1 != res) res.toast()
             false
         }
     }
@@ -66,7 +65,7 @@ interface EditTextImpl {
         return if (length in min..max) {
             true
         } else {
-            if (-1 != res) res.shortToast()
+            if (-1 != res) res.toast()
             false
         }
     }
@@ -84,11 +83,11 @@ interface EditTextImpl {
     fun String?.checkPassReg(@StringRes res: Int = -1, @StringRes res2: Int = -1): Boolean {
         this ?: return false
         if (!notEmpty()) {
-            if (-1 != res) res.shortToast()
+            if (-1 != res) res.toast()
             return false
         }
         if (!matchesRegex(PASSWORD)) {
-            if (-1 != res2) res2.shortToast()
+            if (-1 != res2) res2.toast()
             return false
         }
         return true
@@ -118,11 +117,11 @@ interface EditTextImpl {
     fun String?.checkEmailReg(@StringRes res: Int = -1, @StringRes res2: Int = -1): Boolean {
         this ?: return false
         if (!notEmpty()) {
-            if (-1 != res) res.shortToast()
+            if (-1 != res) res.toast()
             return false
         }
         if (matchesRegex(EMAIL)) return true
-        if (-1 != res2) res2.shortToast()
+        if (-1 != res2) res2.toast()
         return false
     }
     // </editor-fold>
@@ -139,11 +138,11 @@ interface EditTextImpl {
     fun String?.checkMobileReg(@StringRes res: Int = -1, @StringRes res2: Int = -1): Boolean {
         this ?: return false
         if (!notEmpty()) {
-            if (-1 != res) res.shortToast()
+            if (-1 != res) res.toast()
             return false
         }
         if (!matchesRegex(MOBILE)) {
-            if (-1 != res2) res2.shortToast()
+            if (-1 != res2) res2.toast()
             return false
         }
         return true
@@ -162,11 +161,11 @@ interface EditTextImpl {
     fun String?.checkVerifyReg(@StringRes res: Int = -1, @StringRes res2: Int = -1, length: Int = 6): Boolean {
         this ?: return false
         if (!notEmpty()) {
-            if (-1 != res) res.shortToast()
+            if (-1 != res) res.toast()
             return false
         }
         if (this.length != length) {
-            if (-1 != res2) res2.shortToast()
+            if (-1 != res2) res2.toast()
             return false
         }
         return true
@@ -174,9 +173,9 @@ interface EditTextImpl {
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="控件取值计算/监听等构造函数">
-    fun ClearEditText?.getNumber(): String {
+    fun ClearEditText?.number(): String {
         this ?: return "0"
-        return editText.getNumber()
+        return editText.number()
     }
 
     fun ClearEditText?.add(number: String?) {
@@ -224,24 +223,24 @@ interface EditTextImpl {
         editText.clear()
     }
 
-    fun ClearEditText?.showInput(observer: LifecycleOwner) {
+    fun ClearEditText?.showIme() {
         if (this == null) return
-        editText.showInput(observer)
+        editText.showIme()
     }
 
-    fun PasswordEditText?.showInput(observer: LifecycleOwner) {
+    fun PasswordEditText?.showIme() {
         if (this == null) return
-        editText.showInput(observer)
+        editText.showIme()
     }
 
-    fun ClearEditText?.hideKeyboard() {
+    fun ClearEditText?.hideIme() {
         if (this == null) return
-        editText.hideKeyboard()
+        editText.hideIme()
     }
 
-    fun PasswordEditText?.hideKeyboard() {
+    fun PasswordEditText?.hideIme() {
         if (this == null) return
-        editText.hideKeyboard()
+        editText.hideIme()
     }
 
     fun ClearEditText?.onDone(listener: () -> Unit) {
@@ -263,12 +262,15 @@ interface EditTextImpl {
     }
 
     fun OnMultiTextWatcher.textWatchers(vararg views: View?) {
-        for (view in views) {
-            when (view) {
-                is EditText -> view.addTextChangedListener(this)
-                is ClearEditText -> view.editText.addTextChangedListener(this)
-                is PasswordEditText -> view.editText.addTextChangedListener(this)
-            }
+//        for (view in views) {
+//            when (view) {
+//                is EditText -> view.addTextChangedListener(this)
+//                is ClearEditText -> view.editText.addTextChangedListener(this)
+//                is PasswordEditText -> view.editText.addTextChangedListener(this)
+//            }
+//        }
+        views.forEach { view ->
+            view.textWatcher(this)
         }
     }
     // </editor-fold>

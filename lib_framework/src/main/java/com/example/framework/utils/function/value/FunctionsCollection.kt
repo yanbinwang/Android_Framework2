@@ -1,9 +1,10 @@
 package com.example.framework.utils.function.value
 
+import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.util.SparseArray
-import androidx.core.util.size
+import androidx.core.util.isNotEmpty
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Serializable
@@ -31,7 +32,7 @@ val <T : Map<*, *>> T?.safeSize: Int
  */
 fun <T : List<K>, K> T?.safeGet(position: Int): K? {
     return when {
-        isNullOrEmpty() -> null
+        this.isNullOrEmpty() -> null
         position in indices -> get(position)
         else -> null
     }
@@ -91,7 +92,7 @@ fun <T> MutableList<T>?.safeSetLast(t: T) {
  * 安全获取制定长度的集合
  */
 fun <T> List<T>?.safeSubList(from: Int, to: Int): List<T> {
-    if (this == null) return emptyList()
+    if (this.isNullOrEmpty()) return emptyList()
     if (from !in indices) return emptyList()
     if (to < from) return emptyList()
     return try {
@@ -378,10 +379,25 @@ fun <T> Array<T>.toBundle(func: (T.() -> Pair<String, Any?>)): Bundle {
 }
 
 /**
- * 通用填充Bundle，统一处理所有支持类型
+ * 通用 Bundle 参数填充方法，统一处理所有支持的类型
+ * 支持类型一览：
+ *  1) 基本数值类型：Int / Long / Byte / Short / Float / Double / Boolean / Char
+ *  2) 文本类型：String / CharSequence
+ *  3) 基础类型数组：IntArray / LongArray / ByteArray / ...
+ *  4) 标准容器与序列化：Bundle / Parcelable / Serializable
+ *  5) SparseArray<Parcelable>
+ *  6) 数组类型（按首元素类型推断）：Array<CharSequence> / Array<String> / Array<Parcelable>
+ *  7) List 类型（按首元素类型推断）：ArrayList<Int> / ArrayList<String> / ...
+ * 注意事项：
+ *  1) 空集合（size == 0）会被跳过，因为 Bundle 无法从空集合推断元素类型
+ *  2) SparseArray / Array / List 均取首元素 [0] 判断类型，所以要求集合内元素类型一致，否则不写入且不报错（静默跳过）
+ *  3) 未在 when 分支里的类型（如自定义 Java 对象未实现 Serializable/Parcelable）会被静默忽略
+ *  4) @Suppress("UNCHECKED_CAST") 是因为泛型擦除，运行时无法精确判断，依赖首元素类型做强制转换，使用方需保证类型一致
  */
+@Suppress("UNCHECKED_CAST")
 fun Bundle.writeBundle(vararg pairs: Pair<String, Any?>) {
     pairs.forEach { (key, value) ->
+        value ?: return@forEach
         when (value) {
             // 基本数值类型
             is Int -> putInt(key, value)
@@ -410,8 +426,7 @@ fun Bundle.writeBundle(vararg pairs: Pair<String, Any?>) {
             is Serializable -> putSerializable(key, value)
             // 扩展容器类型
             is SparseArray<*> -> {
-                if (value.size != 0) {
-                    @Suppress("UNCHECKED_CAST")
+                if (value.isNotEmpty()) {
                     when (value[0]) {
                         is Parcelable -> putSparseParcelableArray(key, value as SparseArray<out Parcelable>)
                     }
@@ -419,31 +434,174 @@ fun Bundle.writeBundle(vararg pairs: Pair<String, Any?>) {
             }
             is Array<*> -> {
                 if (value.isNotEmpty()) {
-                    @Suppress("UNCHECKED_CAST")
                     when (value[0]) {
-                        is CharSequence -> putCharSequenceArray(key, value as Array<out CharSequence>)
                         is String -> putStringArray(key, value as Array<out String>)
+                        is CharSequence -> putCharSequenceArray(key, value as Array<out CharSequence>)
                         is Parcelable -> putParcelableArray(key, value as Array<out Parcelable>)
+                        is Serializable -> putSerializable(key, value as Array<out Serializable>)
                     }
                 }
             }
             is List<*> -> {
-                if (value.isNotEmpty()) {
-                    @Suppress("UNCHECKED_CAST", "CAST_NEVER_SUCCEEDS")
-                    when (value[0]) {
-                        is Int -> putIntegerArrayList(key, value as ArrayList<Int>)
-                        is String -> putStringArrayList(key, value as ArrayList<String>)
-                        is CharSequence -> putCharSequenceArrayList(key, value as ArrayList<CharSequence>)
-                        is Parcelable -> putParcelableArrayList(key, value as ArrayList<out Parcelable>)
+                // ArrayList 是 List 的子类 List<*> 只是接口，传入的不一定是 ArrayList 实例
+                val arrayList = ArrayList(value)
+                if (arrayList.isNotEmpty()) {
+                    when (arrayList[0]) {
+                        is Int -> putIntegerArrayList(key, arrayList as ArrayList<Int>)
+                        is String -> putStringArrayList(key, arrayList as ArrayList<String>)
+                        is CharSequence -> putCharSequenceArrayList(key, arrayList as ArrayList<CharSequence>)
+                        is Parcelable -> putParcelableArrayList(key, arrayList as ArrayList<out Parcelable>)
+                        is Serializable -> putSerializable(key, arrayList as ArrayList<out Serializable>)
                     }
                 }
             }
+            // 捕获不支持类型，防止静默丢失key
+            else -> throw IllegalArgumentException("Bundle不支持该类型写入，key=$key, type=${value::class.simpleName}")
         }
     }
 }
 
 /**
- * Bundle 转为 Pair 列表 (与 toBundle 对称)
+ * 从 Bundle 读取数据的统一泛型读取工具
+ * @param key bundle存储键名
+ * @param default 兜底默认值
+ * @tparam T 目标读取类型，reified编译期获取Class
+ * 支持类型清单：
+ * 1) 基础数值：Int / Long / Byte / Short / Float / Double / Boolean / Char
+ * 2) 文本：String、CharSequence（双参数get为API33+）
+ * 3) 原生基础数组：IntArray、LongArray、ByteArray、ShortArray、FloatArray、DoubleArray、BooleanArray、CharArray
+ * 4) Bundle
+ * 5) 容器：SparseArray<Parcelable>、Array、List/ArrayList（Int/String/CharSequence/Parcelable）
+ * 6) 自定义Parcelable实体、自定义Serializable实体（走else里isAssignableFrom判断）
+ * 约束说明
+ * SparseArray / Array / List容器分支：依赖default容器**首元素推断内部元素类型**，传入的default容器不能是空容器；
+ * 空容器无法推断元素类型，读取返回null，最终降级为default。
+ * 泛型擦除限制：List/Array无法运行时自动识别泛型参数，依靠default首元素类型做类型判定；
+ * 写入Bundle类型必须和读取default元素类型保持一致，否则会抛出ClassCastException。
+ * String / CharSequence双参数get方法需要API33(TIRAMISU)+，minSdk<33需要降级为 get(key) ?: default。
+ * 示例：
+ * val name = bundle.readBundle("name", "")
+ * val page = bundle.readBundle("page", 1)
+ * val list = bundle.readBundle("strList", arrayListOf("test"))
+ * val user = bundle.readBundle("user", User()) // User : Parcelable
+ */
+@Suppress("UNCHECKED_CAST")
+inline fun <reified T> Bundle.readBundle(key: String, default: T): T {
+    val rawValue = when (T::class) {
+        // 基本数值类型
+        Int::class -> getInt(key, default as Int)
+        Long::class -> getLong(key, default as Long)
+        Byte::class -> getByte(key, default as Byte)
+        Short::class -> getShort(key, default as Short)
+        Float::class -> getFloat(key, default as Float)
+        Double::class -> getDouble(key, default as Double)
+        Boolean::class -> getBoolean(key, default as Boolean)
+        Char::class -> getChar(key, default as Char)
+        // 文本类型
+        String::class -> getString(key, default as String)
+        CharSequence::class -> getCharSequence(key, default as CharSequence)
+        // 基础类型数组
+        IntArray::class -> getIntArray(key)
+        LongArray::class -> getLongArray(key)
+        ByteArray::class -> getByteArray(key)
+        ShortArray::class -> getShortArray(key)
+        FloatArray::class -> getFloatArray(key)
+        DoubleArray::class -> getDoubleArray(key)
+        BooleanArray::class -> getBooleanArray(key)
+        CharArray::class -> getCharArray(key)
+        // 标准容器
+        Bundle::class -> getBundle(key)
+        Parcelable::class -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                getParcelable(key, T::class.java as Class<out Parcelable>)
+            } else {
+                getParcelable(key)
+            }
+        }
+        Serializable::class -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                getSerializable(key, T::class.java as Class<out Serializable>)
+            } else {
+                getSerializable(key)
+            }
+        }
+        // 扩展容器类型
+        SparseArray::class -> {
+            val sparseDefault = default as SparseArray<*>
+            if (sparseDefault.isNotEmpty()) {
+                val element = sparseDefault[sparseDefault.keyAt(0)]
+                val elementCls = element::class.java as Class<out Parcelable>
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    getSparseParcelableArray(key, elementCls)
+                } else {
+                    getSparseParcelableArray(key)
+                }
+            } else {
+                null
+            }
+        }
+        Array::class -> {
+            val arrayDefault = default as Array<*>
+            if (arrayDefault.isNotEmpty()) {
+                when (val firstElement = arrayDefault[0]) {
+                    is String -> getStringArray(key)
+                    is CharSequence -> getCharSequenceArray(key)
+                    is Parcelable -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            getParcelableArray(key, firstElement::class.java)
+                        } else {
+                            getParcelableArray(key)
+                        }
+                    }
+                    is Serializable -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            getSerializable(key, arrayDefault.javaClass)
+                        } else {
+                            getSerializable(key)
+                        }
+                    }
+                    else -> null
+                }
+            } else {
+                null
+            }
+        }
+        List::class -> {
+            val listDefault = default as List<*>
+            if (listDefault.isNotEmpty()) {
+                when (val firstElement = listDefault[0]) {
+                    is Int -> getIntegerArrayList(key)
+                    is String -> getStringArrayList(key)
+                    is CharSequence -> getCharSequenceArrayList(key)
+                    is Parcelable -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            getParcelableArrayList(key, firstElement::class.java)
+                        } else {
+                            getParcelableArrayList(key)
+                        }
+                    }
+                    is Serializable -> {
+                        val obj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            getSerializable(key, ArrayList::class.java)
+                        } else {
+                            getSerializable(key)
+                        }
+                        obj as? ArrayList<*>
+                    }
+                    else -> null
+                }
+            } else {
+                null
+            }
+        }
+        else -> default
+    }
+    // 读到null返回default，否则强转返回
+    return (rawValue ?: default) as T
+}
+
+/**
+ * Bundle 转为 Kotlin [Pair] 列表 (与 toBundle 对称)
  */
 fun Bundle.toPairs(): List<Pair<String, Any?>> {
     val pairs = mutableListOf<Pair<String, Any?>>()
@@ -452,6 +610,28 @@ fun Bundle.toPairs(): List<Pair<String, Any?>> {
         pairs.add(key to value)
     }
     return pairs
+}
+
+/**
+ * 将 Kotlin [Pair] 转换为 [androidx.core.util.Pair]
+ * 1) [androidx.core.util.Pair] 是 AndroidX core 提供的 Java 二元容器类，多用于对接 Android Framework / AndroidX 旧版API
+ * 2) 例如 [android.app.ActivityOptions.makeSceneTransitionAnimation] 共享元素动画，该方法签名硬性要求此类型，与 Kotlin 原生 [Pair] 是完全独立的两个类型，仅字段名相同，不能直接互相赋值
+ * @receiver Kotlin 原生 Pair
+ * @return androidx.core.util.Pair 实例，first、second 值与原 Pair 保持一致
+ */
+fun <A, B> Pair<A, B>.toAndroidXPair(): androidx.core.util.Pair<A, B> {
+    return androidx.core.util.Pair(first, second)
+}
+
+/**
+ * 将 Kotlin [Pair] 数组转换为 [androidx.core.util.Pair] 数组
+ * 1) 常用于共享元素动画场景：[android.app.ActivityOptions.makeSceneTransitionAnimation] 需要传入
+ * 2) Array<androidx.core.util.Pair<View, String>> 作为共享元素列表，Kotlin 原生 Pair 数组无法直接传入，需要批量转换。底层依赖 [toAndroidXPair] 完成单个元素映射。
+ * @receiver Kotlin Pair 数组
+ * @return 转换完成的 androidx.core.util.Pair 数组
+ */
+fun <A, B> Array<Pair<A, B>>.toAndroidXPairs(): Array<androidx.core.util.Pair<A, B>> {
+    return map { it.toAndroidXPair() }.toTypedArray()
 }
 
 /**
@@ -523,7 +703,7 @@ fun <T> Collection<T>?.toJsonObject(key: String): JSONObject? {
 /**
  * 列表对比筛选模式枚举
  */
-enum class ExtractMode {
+enum class SyncMode {
     // ========== 通用集合数学运算（通用列表对比，依赖equals/hashCode） ==========
     ONLY_SOURCE_UNIQUE,     // 调用方this独有（源差集 A-B）
     ONLY_TARGET_UNIQUE,     // 传入list独有（目标差集 B-A）
@@ -554,15 +734,15 @@ enum class ExtractMode {
  * union	    并集	保留「两个集合的所有元素，去重」	                A ∪ B     输出：[1, 2, 3, 4, 5, 6]（合并后去重，无重复元素）
  * subtract	    差集（相对差）	保留「当前集合有，但目标集合没有的元素」	A - B     输出：[1, 2]（A 有 1、2，B 没有）
  */
-fun <T> List<T>?.toDiffSet(list: List<T>, mode: ExtractMode = ExtractMode.SYMMETRIC_DIFF): List<T>? {
+fun <T> List<T>?.toDiffSet(list: List<T>, mode: SyncMode = SyncMode.SYMMETRIC_DIFF): List<T>? {
     this ?: return null
     val sourceSet = toSet()
     val targetSet = list.toSet()
     return when (mode) {
-        ExtractMode.ONLY_SOURCE_UNIQUE -> sourceSet subtract targetSet
-        ExtractMode.ONLY_TARGET_UNIQUE -> targetSet subtract sourceSet
-        ExtractMode.SYMMETRIC_DIFF -> (sourceSet union targetSet) subtract (sourceSet intersect targetSet)
-        ExtractMode.ONLY_INTERSECT -> sourceSet intersect targetSet
+        SyncMode.ONLY_SOURCE_UNIQUE -> sourceSet subtract targetSet
+        SyncMode.ONLY_TARGET_UNIQUE -> targetSet subtract sourceSet
+        SyncMode.SYMMETRIC_DIFF -> (sourceSet union targetSet) subtract (sourceSet intersect targetSet)
+        SyncMode.ONLY_INTERSECT -> sourceSet intersect targetSet
         else -> throw IllegalArgumentException("toDiffSet 不支持该模式：$mode")
     }.toList()
 }
@@ -570,13 +750,13 @@ fun <T> List<T>?.toDiffSet(list: List<T>, mode: ExtractMode = ExtractMode.SYMMET
 /**
  * 本地列表对比服务端列表，按匹配规则拆分交集/本地独有/服务独有子集
  * @this 本地缓存列表
- * @serverList 接口返回服务端基准列表
- * @isSameItem 判断两条记录是否为同一条业务数据，兼容 id/orderNo 各类主键匹配
- * @useServerWhenConflict 同一条数据冲突时，true 使用服务端数据，false 保留本地数据
- * @mode 返回数据模式：
- *      ONLY_INTERSECT 仅返回两边共存、更新后的交集数据
- *      ONLY_LOCAL_UNIQUE 仅返回本地独有数据
- *      ONLY_SERVER_UNIQUE 仅返回服务端独有数据
+ * @param serverList 服务端基准列表
+ * @param matchBy 判断两条记录是否为同一业务数据（通常按 id/orderNo）
+ * @param shouldUpdate 同一条数据冲突时，true=使用服务端数据，false=保留本地数据
+ * @param mode 返回数据模式：
+ *    ONLY_INTERSECT 仅返回两边共存、更新后的交集数据
+ *    ONLY_LOCAL_UNIQUE 仅返回本地独有数据
+ *    ONLY_SERVER_UNIQUE 仅返回服务端独有数据
  * 扩展组合（按需替换return）
  * 两边差集：serverUnique + localUnique
  * 全量合并：serverUnique + intersectList + localUnique
@@ -589,15 +769,15 @@ fun <T> List<T>?.toDiffSet(list: List<T>, mode: ExtractMode = ExtractMode.SYMMET
  * val conflict: (User, User) -> Boolean = { l, s -> l.amount != s.amount }
  *
  * // 共同交集
- * val intersect = localUsers.toExtract(serverUsers, matcher, conflict, ExtractMode.ONLY_INTERSECT)
+ * val intersect = localUsers.syncDiffWith(serverUsers, matcher, conflict, ExtractMode.ONLY_INTERSECT)
  * // [User(3,王五,350.0)]
  *
  * // 仅服务独有
- * val serverOnly = localUsers.toExtract(serverUsers, matcher, conflict)
+ * val serverOnly = localUsers.syncDiffWith(serverUsers, matcher, conflict)
  * // [User(1,张三,100.0), User(2,李四,200.0)]
  *
  * // 本地独有 + 服务独有
- * val localUnique = localUsers.toExtract(serverUsers, matcher, conflict, ExtractMode.ONLY_LOCAL_UNIQUE)
+ * val localUnique = localUsers.syncDiffWith(serverUsers, matcher, conflict, ExtractMode.ONLY_LOCAL_UNIQUE)
  * val diff = serverOnly + localUnique
  * // [张三,李四,赵六,孙七]
  *
@@ -605,26 +785,26 @@ fun <T> List<T>?.toDiffSet(list: List<T>, mode: ExtractMode = ExtractMode.SYMMET
  * val allData = serverOnly + intersect + localUnique
  * // [张三,李四,王五(350),赵六,孙七]
  */
-fun <T> List<T>?.toExtract(serverList: List<T>, isSameItem: (local: T, server: T) -> Boolean, useServerWhenConflict: (local: T, server: T) -> Boolean, mode: ExtractMode = ExtractMode.ONLY_SERVER_UNIQUE): List<T>? {
+fun <T> List<T>?.syncDiffWith(serverList: List<T>, matchBy: (local: T, server: T) -> Boolean, shouldUpdate: (local: T, server: T) -> Boolean, mode: SyncMode = SyncMode.ONLY_SERVER_UNIQUE): List<T>? {
     this ?: return null
     // 两边都存在的数据，按规则更新
     val intersectList = mapNotNull { localItem ->
-        val matchServer = serverList.firstOrNull { isSameItem(localItem, it) } ?: return@mapNotNull null
-        if (useServerWhenConflict(localItem, matchServer)) matchServer else localItem
+        val matchServer = serverList.firstOrNull { matchBy(localItem, it) } ?: return@mapNotNull null
+        if (shouldUpdate(localItem, matchServer)) matchServer else localItem
     }
     // 本地独有：本地有、服务端无匹配
     val localUnique = filter { localItem ->
-        serverList.none { isSameItem(localItem, it) }
+        serverList.none { matchBy(localItem, it) }
     }
     // 服务独有：服务端有、本地无匹配
     val serverUnique = serverList.filter { serverItem ->
-        none { isSameItem(it, serverItem) }
+        none { matchBy(it, serverItem) }
     }
     return when (mode) {
-        ExtractMode.ONLY_INTERSECT -> intersectList
-        ExtractMode.ONLY_LOCAL_UNIQUE -> localUnique
-        ExtractMode.ONLY_SERVER_UNIQUE -> serverUnique
-        else -> throw IllegalArgumentException("toExtract 不支持该模式：$mode，仅支持交集/本地独有/服务独有")
+        SyncMode.ONLY_INTERSECT -> intersectList
+        SyncMode.ONLY_LOCAL_UNIQUE -> localUnique
+        SyncMode.ONLY_SERVER_UNIQUE -> serverUnique
+        else -> throw IllegalArgumentException("syncDiffWith 不支持该模式：$mode，仅支持交集/本地独有/服务独有")
     }
 }
 
@@ -750,7 +930,7 @@ fun jsonOf(vararg pairs: Pair<String, Any?>): JSONObject {
 }
 
 /**
- * 多个JsonObject转array
+ * 多个 JSONObject 转 JSONArray
  */
 fun jsonArrayOf(vararg objects: JSONObject): JSONArray {
     return JSONArray().apply {

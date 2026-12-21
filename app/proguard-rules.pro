@@ -401,8 +401,9 @@
 # 定位
 -keep class com.amap.api.location.**{*;}
 -keep class com.amap.api.fence.**{*;}
+-keep class com.loc.**{*;}
 -keep class com.autonavi.aps.amapapi.model.**{*;}
-# 搜索u
+# 搜索
 -keep class com.amap.api.services.**{*;}
 # 2D地图
 -keep class com.amap.api.maps2d.**{*;}
@@ -410,6 +411,12 @@
 # 导航
 -keep class com.amap.api.navi.**{*;}
 -keep class com.autonavi.**{*;}
+# 基础采集开关 AMapUtilCoreApi
+-keep class com.amap.apis.utils.core.api.** { *; }
+# R8严格模式放行，不使用GNSS软定位、APS协议
+-dontwarn com.amap.ams.gnss.GnssSoftLocator
+-dontwarn net.jafama.FastMath
+-dontwarn com.autonavi.aps.protocol.**
 # ---------------------------- 支付宝混淆 ----------------------------
 #-libraryjars  libs/alipaySdk-20170725.jar
 -keep class com.alipay.android.app.IAlixPay{*;}
@@ -464,17 +471,6 @@
 # ---------------------------- 今日头条兼容 ----------------------------
 -keep class me.jessyan.autosize.** { *; }
 -keep interface me.jessyan.autosize.** { *; }
-## ---------------------------- GreenDao混淆 ----------------------------
-#-keep class org.greenrobot.greendao.**{*;}
-#-keep public interface org.greenrobot.greendao.**
-#-keepclassmembers class * extends org.greenrobot.greendao.AbstractDao {
-#public static java.lang.String TABLENAME;
-#}
-#-keep class **$Properties
-#-keep class net.sqlcipher.database.**{*;}
-#-keep public interface net.sqlcipher.database.**
-#-dontwarn net.sqlcipher.database.**
-#-dontwarn org.greenrobot.greendao.**
 # ---------------------------- 播放器混淆 ----------------------------
 -keep class com.shuyu.gsyvideoplayer.video.** { *; }
 -dontwarn com.shuyu.gsyvideoplayer.video.**
@@ -508,15 +504,24 @@
 -keepnames class com.example.debugging.utils.DebuggingUtil {
     public static void init(android.content.Context, java.lang.Class);
 }
+# ---------------------------- ViewModel 混淆 ----------------------------
+-keepattributes EnclosingMethod
+-keepattributes InnerClasses
+# 所有 BaseViewModel 的子类，保留方法名
+-keepclassmembernames class * extends com.example.common.base.bridge.BaseViewModel {
+    <methods>;
+}
 # ---------------------------- 项目库混淆 ----------------------------
 # 直接保留SplashActivity所有内容，不混淆、不删除任何方法/变量
 -keep class com.example.mvvm.activity.SplashActivity { *; }
 
 -keep class com.example.topsheet.** {*;}
 -keep class com.example.objectbox.dao.** {*;}
--keep class com.example.thirdparty.media.oss.bean.** {*;}
+-keep class com.example.thirdparty.media.provider.oss.bean.** {*;}
 -keep class com.example.thirdparty.pay.bean.** {*;}
+-keep class com.example.thirdparty.pay.provider.alipay.bean.** {*;}
 
+-keep class com.example.common.base.proxy.ApplicationActivityLifecycleCallbacks { *; }
 -keep class com.example.common.databinding.** {*;}
 -keep class com.example.common.base.** {*;}
 -keep class com.example.common.bean.** {*;}

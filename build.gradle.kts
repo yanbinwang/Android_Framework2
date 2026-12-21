@@ -1,14 +1,16 @@
-// Top-level build file where you can add configuration options common to all sub-projects/modules.
+// 老 Gradle 用来给 Gradle 插件本身（构建阶段的插件）引入 classpath 依赖
 buildscript {
     val objectbox = "5.4.2"
     dependencies {
-        // 使用列表管理依赖
+        // 使用列表管理依赖 (没有上架到 [plugins.gradle.org](https://plugins.gradle.org)，不能用 plugins {} DSL + alias 的方式引入，只能用 buildscript + classpath)
         val pluginDependencies = listOf(
             "io.objectbox:objectbox-gradle-plugin:$objectbox",
-            "com.google.devtools.ksp:symbol-processing-gradle-plugin:${libs.versions.ksp}"
+//            "com.google.devtools.ksp:symbol-processing-gradle-plugin:${libs.versions.ksp}"
         )
         // 遍历列表添加依赖
-        pluginDependencies.forEach { classpath(it) }
+        pluginDependencies.forEach {
+            classpath(it)
+        }
     }
 }
 

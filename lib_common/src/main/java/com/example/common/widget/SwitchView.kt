@@ -5,20 +5,19 @@ import android.util.AttributeSet
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import com.example.common.R
 import com.example.common.utils.function.ptFloat
-import com.example.framework.utils.function.value.createRectangleDrawable
+import com.example.framework.utils.function.value.makeRoundedRectDrawable
 import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.view.alpha
 import com.example.framework.utils.function.view.byHardwareAccelerate
 import com.example.framework.utils.function.view.cancelAnim
 import com.example.framework.utils.function.view.click
-import com.example.framework.utils.function.view.dimen
 import com.example.framework.utils.function.view.gone
 import com.example.framework.utils.function.view.layoutGravity
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.move
 import com.example.framework.utils.function.view.size
+import com.example.framework.utils.function.view.stopHardwareAccelerate
 import com.example.framework.utils.function.view.visible
 
 /**
@@ -43,22 +42,22 @@ class SwitchView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         // 按钮背景
         viewBg = View(context)
         layout.addView(viewBg)
-        viewBg.background = createRectangleDrawable("#E5E4E4", 11.ptFloat)
+        viewBg.background = makeRoundedRectDrawable("#E5E4E4", 11.ptFloat)
         // 选中背景
         viewBgSelected = View(context)
         layout.addView(viewBgSelected)
-        viewBgSelected.background = createRectangleDrawable("#5ebe77", 11.ptFloat)
+        viewBgSelected.background = makeRoundedRectDrawable("#5ebe77", 11.ptFloat)
         viewBgSelected.gone()
         // 圆球
         viewCircle = View(context)
         layout.addView(viewCircle)
-        viewCircle.background = createRectangleDrawable("#ffffff", 9.ptFloat)
+        viewCircle.background = makeRoundedRectDrawable("#ffffff", 9.ptFloat)
         // 布局属性绘制
 //        if (isInEditMode) {
 //            val ratio = dimen(R.dimen.textSize20) / 20
 //            size(layout, ratio)
 //        } else {
-            size(layout)
+        size(layout)
 //        }
         //        context.inflate(R.layout.view_deal_check, this).apply {
         //            viewCircle = findViewById(R.id.viewCircle)
@@ -75,6 +74,17 @@ class SwitchView @JvmOverloads constructor(context: Context, attrs: AttributeSet
         byHardwareAccelerate()
         viewCircle.byHardwareAccelerate()
         viewBgSelected.byHardwareAccelerate()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        // 先取消正在执行的动画，再释放硬件层
+        viewCircle.cancelAnim()
+        viewBgSelected.cancelAnim()
+        viewBg.cancelAnim()
+        stopHardwareAccelerate()
+        viewCircle.stopHardwareAccelerate()
+        viewBgSelected.stopHardwareAccelerate()
     }
 
     /**
@@ -130,7 +140,6 @@ class SwitchView @JvmOverloads constructor(context: Context, attrs: AttributeSet
                     viewBg.gone()
                 }
             }
-
             false -> {
                 viewCircle.layoutGravity = Gravity.LEFT or Gravity.CENTER_VERTICAL
                 if (callListener) {

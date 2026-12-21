@@ -1,8 +1,8 @@
 package com.example.common.utils.function
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
-import android.content.res.Resources
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -21,45 +21,52 @@ import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 import androidx.annotation.DimenRes
 import androidx.annotation.DrawableRes
+import androidx.annotation.LayoutRes
 import androidx.annotation.StringRes
 import androidx.core.graphics.drawable.toDrawable
-import androidx.core.view.ViewCompat
+import androidx.core.text.toSpannable
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.NestedScrollView
+import androidx.fragment.app.FragmentActivity
 import com.example.common.BaseApplication
 import com.example.common.R
 import com.example.common.config.Constants.NO_DATA
 import com.example.common.utils.NavigationBarDrawable
-import com.example.common.utils.ScreenUtil.hasNavigationBar
-import com.example.common.utils.ScreenUtil.screenWidth
+import com.example.common.utils.ScreenUtil.getCurrentActivityWindowSizePx
+import com.example.common.utils.ScreenUtil.getNavigationBarHeight
+import com.example.common.utils.ScreenUtil.getStatusBarHeight
 import com.example.common.utils.function.ExtraNumber.dp
 import com.example.common.utils.function.ExtraNumber.dpFloat
 import com.example.common.utils.function.ExtraNumber.pt
 import com.example.common.utils.function.ExtraNumber.ptFloat
+import com.example.common.utils.function.ExtraNumber.sysDp
+import com.example.common.utils.function.ExtraNumber.sysDpFloat
 import com.example.common.utils.manager.AppManager
 import com.example.common.widget.textview.edittext.ClearEditText
 import com.example.common.widget.textview.edittext.PasswordEditText
 import com.example.framework.utils.ColorSpan
 import com.example.framework.utils.LinkClickSpan
+import com.example.framework.utils.SizeSpan
+import com.example.framework.utils.TextSpan
 import com.example.framework.utils.function.color
 import com.example.framework.utils.function.defTypeId
 import com.example.framework.utils.function.dimen
 import com.example.framework.utils.function.drawable
 import com.example.framework.utils.function.getMetaData
-import com.example.framework.utils.function.getTypedDrawable
+import com.example.framework.utils.function.inflate
 import com.example.framework.utils.function.setPrimaryClip
 import com.example.framework.utils.function.string
 import com.example.framework.utils.function.value.min
-import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.doOnceAfterLayout
 import com.example.framework.utils.function.view.getScreenLocation
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.size
 import com.example.framework.utils.function.view.textColor
 import com.example.framework.utils.setSpanAll
 import com.example.framework.utils.setSpanFirst
+import java.lang.ref.WeakReference
 
 //------------------------------------按钮，控件行为工具类------------------------------------
 /**
@@ -72,7 +79,16 @@ val Number?.ptFloat: Float
     get() = ptFloat()
 
 /**
- * dp尺寸转换为实际尺寸
+ * 原生 dp 转 px (专门用于通知、widget、前台服务等系统渲染UI尺寸)
+ */
+val Number?.sysDp: Int
+    get() = sysDp()
+
+val Number?.sysDpFloat: Float
+    get() = sysDpFloat()
+
+/**
+ * dp 尺寸转换为实际尺寸
  */
 val Number?.dp: Int
     get() = dp()
@@ -104,116 +120,17 @@ fun getManifestString(name: String, default: String = ""): String {
 }
 
 /**
- * 获取顶栏高度(静态默认值)
- * 设备出厂时定义的固定值（如大多数手机为 24dp~32dp），写死在系统资源文件中；
- * 不考虑当前窗口的状态（如是否全屏、是否隐藏状态栏、是否启用边缘到边缘模式）；
- * 不包含刘海屏（display cutout）等额外区域的高度（部分高版本手机可能优化，但本质仍是静态值）
+ * 获取当前窗口状态栏顶部遮挡高度
  */
 fun getStatusBarHeight(): Int {
-    val baseStatusBarHeight = getInternalDimensionSize("status_bar_height")
-    val currentActivity = AppManager.currentActivity()
-    return if (null == currentActivity) {
-        baseStatusBarHeight
-    } else {
-        val insets = ViewCompat.getRootWindowInsets(currentActivity.window.decorView)
-        insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: baseStatusBarHeight
-    }
+    return getStatusBarHeight(AppManager.currentActivity() as? FragmentActivity)
 }
 
 /**
- * 获取底栏高度(静态默认值)
+ * 获取当前窗口底部导航栏遮挡高度
  */
 fun getNavigationBarHeight(): Int {
-    val baseNavigationBarHeight = getInternalDimensionSize("navigation_bar_height")
-    val currentActivity = AppManager.currentActivity()
-    return if (null == currentActivity) {
-        if (hasNavigationBar(BaseApplication.instance.applicationContext)) {
-            baseNavigationBarHeight
-        } else {
-            0
-        }
-    } else {
-        val insets = ViewCompat.getRootWindowInsets(currentActivity.window.decorView)
-        insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: baseNavigationBarHeight
-    }
-}
-
-/**
- * 拿系统内置 dimen 尺寸 (直接取系统层配置的像素值作为保底措施)
- * "status_bar_height" → 状态栏高度
- * "navigation_bar_height" → 竖屏导航栏高度
- * "navigation_bar_height_landscape" → 横屏导航栏高度
- */
-private fun getInternalDimensionSize(key: String): Int {
-    val resourceId = Resources.getSystem().getIdentifier(key, "dimen", "android")
-    if (resourceId <= 0) return 0
-    return try {
-        val context = BaseApplication.instance.applicationContext
-        val systemSize = Resources.getSystem().getDimensionPixelSize(resourceId)
-        val appSize = context.resources.getDimensionPixelSize(resourceId)
-        // 优先取较大值；若系统值更小，则按密度比补偿后四舍五入
-        if (systemSize >= appSize) {
-            systemSize
-        } else {
-            val densityCompensatedSize = appSize * Resources.getSystem().displayMetrics.density / context.resources.displayMetrics.density
-            // 刻意保留 ±0.5f 手写取整，不使用 roundToInt() 因为 roundToInt() 在 -0.5f 时结果为 0，而原版逻辑结果为 -1，必须保持逐 bit 一致以避免兼容性问题
-            (if (densityCompensatedSize >= 0) {
-                densityCompensatedSize + 0.5f
-            } else {
-                densityCompensatedSize - 0.5f
-            }).toInt()
-        }
-    } catch (_: Resources.NotFoundException) {
-        0
-    }
-}
-
-/**
- * 读取layer-list的xml内的图片数据
- * 代码实例:
- * 1) 读取layer-list的xml内的图片数据
- * <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
- *   <item android:drawable="@color/bgWhite" />
- *   <item android:top="104dp">
- *      <bitmap
- *          android:antialias="true"
- *          android:gravity="top|center_horizontal"
- *          android:scaleType="fitXY"
- *          android:width="300dp"
- *          android:height="354dp"
- *          android:src="@mipmap/bg_splash"
- *          android:tileMode="disabled" />
- *   </item>
- * </layer-list>
- * 2) 目标 item 下标（假设是第二个 item，索引为1） -> 对于 ImageView 资源获取,可查看 ImageView?.adjustLayerDrawable 扩展
- * val targetItemIndex = 1
- * val drawableInfo = context.getTypedDrawable<LayerDrawable>(R.drawable.layout_list_splash, targetItemIndex)
- * 3) 解析 layer-list 资源
- * val layerDrawable = drawableInfo?.first
- * 4) 获取目标 item
- * val bitmapDrawable = drawableInfo?.second
- * 5) 获取XML中定义的item偏移（margin），单位是dp，需转为px
- * val marginTopDp = layerDrawable?.getLayerInsetTop(targetItemIndex)
- * // val marginLeftDp = layerDrawable?.getLayerInsetLeft(targetItemIndex)
- * // val marginRightDp = layerDrawable?.getLayerInsetRight(targetItemIndex)
- * // val marginBottomDp = layerDrawable?.getLayerInsetBottom(targetItemIndex)
- * 6) 获取XML中定义的bitmap宽高（android:width/android:height）注意：如果XML中是wrap_content，需用bitmap自身尺寸
- *  val xmlWidthPx = try {
- *      // 从drawable的固有宽高中获取XML定义的尺寸（仅对显式设置了宽高的有效）
- *      bitmapDrawable?.intrinsicWidth
- *  } catch (e: Exception) {
- *      e.printStackTrace()
- *      0
- *  }.orZero
- *  val xmlHeightPx = try {
- *      bitmapDrawable?.intrinsicHeight
- *  } catch (e: Exception) {
- *      e.printStackTrace()
- *      0
- *  }.orZero
- */
-inline fun <reified T : Drawable> getTypedDrawable(@DrawableRes res: Int): T? {
-    return BaseApplication.instance.applicationContext.getTypedDrawable(res)
+    return getNavigationBarHeight(AppManager.currentActivity() as? FragmentActivity)
 }
 
 /**
@@ -227,25 +144,12 @@ fun color(@ColorRes res: Int): Int {
 /**
  * 获取图片
  */
-fun drawable(@DrawableRes res: Int): Drawable? {
-    return BaseApplication.instance.applicationContext.drawable(res)
+fun drawable(@DrawableRes res: Int, isMutate: Boolean = true): Drawable? {
+    return BaseApplication.instance.applicationContext.drawable(res, isMutate)
 }
 
 fun drawable(@DrawableRes res: Int, width: Int, height: Int): Drawable? {
     return drawable(res)?.also { it.setBounds(0, 0, width, height) }
-}
-
-/**
- * 获取图片路径R.drawable/mipmap.XX
- */
-@SuppressLint("ResourceType")
-fun defTypeDrawable(name: String): Int {
-    return BaseApplication.instance.applicationContext.defTypeId(name, "drawable")
-}
-
-@SuppressLint("ResourceType")
-fun defTypeMipmap(name: String): Int {
-    return BaseApplication.instance.applicationContext.defTypeId(name, "mipmap")
 }
 
 /**
@@ -281,10 +185,80 @@ fun string(@StringRes res: Int): String {
 }
 
 /**
+ * 传入上下文获取绘制的 item
+ */
+fun inflate(@LayoutRes res: Int, attachToRoot: Boolean = false): View {
+    return BaseApplication.instance.applicationContext.inflate(res, null, attachToRoot)
+}
+
+/**
+ * 获取图片路径R.drawable/mipmap.XX
+ * 1) ImageView -> drawable="@{defTypeDrawable("ic_level")}" (Drawable)
+ * 2) TextView -> background="@{defTypeDrawableRes("ic_level")}" (Int)
+ */
+@SuppressLint("ResourceType")
+fun defTypeDrawableRes(name: String): Int {
+    return BaseApplication.instance.applicationContext.defTypeId(name, "drawable")
+}
+
+@SuppressLint("ResourceType")
+fun defTypeMipmapRes(name: String): Int {
+    return BaseApplication.instance.applicationContext.defTypeId(name, "mipmap")
+}
+
+/**
  * 针对string的一些默认值操作
  */
 fun String?.orNoData(): String {
     return if (isNullOrEmpty()) NO_DATA else this
+}
+
+/**
+ * 金额富文本，币种、整数、小数可分别配置字号；默认共用一套颜色
+ * @param unit 币种符号，例：¥
+ * @param unitSizeSpan 币种符号字号 Span
+ * @param integerSizeSpan 金额整数部分字号 Span
+ * @param decimalSizeSpan 金额小数部分字号 Span
+ * @param baseColorSpan 基础颜色，unit/integer/decimal颜色不传时统一复用该颜色
+ * @param unitColorSpan 币种文字颜色，默认=baseColorSpan
+ * @param integerColorSpan 整数部分文字颜色，默认=baseColorSpan
+ * @param decimalColorSpan 小数部分文字颜色，默认=baseColorSpan
+ *
+ *  val amountStr = "0.45".toFixed(2) // "0.45"
+ *  textView.text = amountStr.moneyUnit() // ¥0.45
+ *
+ *  val amountStr = "123".toFixed(2) // "123.00"
+ *  textView.text = amountStr.moneyUnit() // ¥123.00
+ *
+ *  val amountStr = "123.5".toFixed(2) // "123.50"
+ *  textView.text = amountStr.moneyUnit() // ¥123.50
+ */
+fun String?.moneyUnit(
+    unit: String = "¥",
+    unitSizeSpan: SizeSpan = SizeSpan(dimen(R.dimen.textSize10)),
+    integerSizeSpan: SizeSpan = SizeSpan(dimen(R.dimen.textSize14)),
+    decimalSizeSpan: SizeSpan = SizeSpan(dimen(R.dimen.textSize10)),
+    baseColorSpan: ColorSpan = ColorSpan(color(R.color.textPrimary)),
+    unitColorSpan: ColorSpan = baseColorSpan,
+    integerColorSpan: ColorSpan = baseColorSpan,
+    decimalColorSpan: ColorSpan = baseColorSpan
+): Spannable {
+    if(isNullOrBlank()) return NO_DATA.toSpannable()
+    // 基础参数构建
+    val parts = split(".")
+    val textSpan = TextSpan()
+    // 单位符号
+    textSpan.add(unit, unitSizeSpan, unitColorSpan)
+    // 整数段
+    val integerPart = parts.getOrNull(0).orEmpty()
+    textSpan.add(integerPart, integerSizeSpan, integerColorSpan)
+    // 小数段，非空才追加小数点+小数
+    val decimalPart = parts.getOrNull(1).orEmpty()
+    if (decimalPart.isNotEmpty()) {
+        textSpan.add(".${decimalPart}", decimalSizeSpan, decimalColorSpan)
+    }
+    // 完成构建
+    return textSpan.build()
 }
 
 /**
@@ -332,7 +306,7 @@ fun TextView?.highlightText(txt: Any, keyword: Any, @ColorRes colorRes: Int = R.
     val content = resolveText(txt)
     val target = resolveText(keyword)
     val span = ColorSpan(context.color(colorRes))
-    setSpannable(if (spanAll) {
+    applySpannable(if (spanAll) {
         content.setSpanAll(target, span)
     } else {
         content.setSpanFirst(target, span)
@@ -351,7 +325,7 @@ fun TextView?.linkText(txt: Any, vararg keywords: Triple<Any, Int, () -> Unit>) 
             clickAction.invoke()
         })
     }
-    setSpannable(spannable)
+    applySpannable(spannable)
 }
 
 fun TextView?.linkText(txt: Any, vararg keywords: Pair<Any, () -> Unit>, @ColorRes colorRes: Int = R.color.appTheme) {
@@ -407,114 +381,131 @@ private fun resolveText(source: Any): String {
  */
 fun NestedScrollView?.setScrollTo(insets: WindowInsetsCompat, root: View?, list: List<View?>, onImeShow: (imeHeight: Int) -> Unit = {}, onImeDismiss: () -> Unit = {}) {
     this ?: return
-    // 获取软键盘高度及显示状态
-    val imeType = WindowInsetsCompat.Type.ime()
-    val isImeVisible = insets.isVisible(imeType)
-    // 输入法的高度包含了底部导航栏
-    val imeHeight = if (isImeVisible) insets.getInsets(imeType).bottom else 0
-    val hasIme = imeHeight > 0
-    // 获取状态栏/导航栏高度
-    val statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-    val navigationBarHeight = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-    val hasNavigationBar = navigationBarHeight > 0
-    // 0的情况有些特殊,可能是用户手动隐藏导航栏,存在底部导航栏的情况下是需要全屏的
-    if (hasNavigationBar || (!hasNavigationBar && hasIme)) {
-        root.size(MATCH_PARENT, MATCH_PARENT)
-    }
-    // 从 tag 中获取当前实例的 lastImeBottom，默认为 0
-    val lastImeHeight = getTag(R.id.theme_ime_height_tag) as? Int ?: 0
-    // 只有当任意值变化时，才触发回调（避免频繁调用）
-    if (imeHeight != lastImeHeight) {
-        // 保存当前值到 tag 中
-        setTag(R.id.theme_ime_height_tag, imeHeight)
-        // 最外层父类布局的高度是不变的,此处拉取一次作为复位的计算值
-        val parentHeight = (root?.parent as? ViewGroup)?.height ?: return
-        // 此处的root是mBinding.root,我们设置它缩小/放大就可以让NestedScrollView被挤压从而实现滚动
-        if (hasIme) {
-            // 重设外层父类大小/页面采用的是EdgeToEdge,一整个屏幕都是手机app的操作空间,所以要把系统弹出的输入法的底部高度加回去
-            root.size(height = parentHeight - imeHeight + navigationBarHeight)
-            onImeShow.invoke(imeHeight)
-        } else {
-            root.size(height = parentHeight)
-            onImeDismiss.invoke()
+    // 确保父布局绘制完毕
+    root.doOnceAfterLayout {
+        // 获取软键盘高度及显示状态
+        val imeType = WindowInsetsCompat.Type.ime()
+        val isImeVisible = insets.isVisible(imeType)
+        // 输入法的高度包含了底部导航栏
+        val imeHeight = if (isImeVisible) insets.getInsets(imeType).bottom else 0
+        val hasIme = imeHeight > 0
+        // 获取状态栏/导航栏高度
+        val statusBarHeight = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+        val navigationBarHeight = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        val hasNavigationBar = navigationBarHeight > 0
+        // 0的情况有些特殊,可能是用户手动隐藏导航栏,存在底部导航栏的情况下是需要全屏的
+        if ((!hasNavigationBar && hasIme) || hasNavigationBar) {
+            root.size(MATCH_PARENT, MATCH_PARENT)
         }
-        root.doOnceAfterLayout {
-            // 开始循环传入的输入框集合,判断对应输入框是否处于有焦点状态,并获取y轴高度(滚动距离)
-            for (v in list) {
-                // 若不是输入类控件，直接跳过
-                val actualInputView = getActualInputView(v) ?: continue
-//                if (!actualInputView.isFocused) continue
-                // 用tag判断是否已绑定过焦点监听，避免重复注册
-                val listenerTag = actualInputView.getTag(R.id.theme_input_focus_tag)
-                if (listenerTag == true) {
-                    // 已绑定过，直接跳过
-                    continue
-                }
-                // 输入框获取焦点可能会滞后
-                setOnFocusChangeListener { _, hasFocus ->
-                    // 只有获取焦点时才触发
-                    if (hasFocus) {
-                        // 延迟一小段时间（确保焦点稳定），再执行滚动
-                        postDelayed({
-                            // 校验输入框是否至少部分在屏幕内
-                            val screenRect = Rect()
-                            // 屏幕可视区域（排除状态栏/软键盘）
-                            v?.getWindowVisibleDisplayFrame(screenRect)
-                            val viewRect = Rect()
-                            // 输入框在屏幕上的可见区域
-                            v?.getGlobalVisibleRect(viewRect)
-                            // 输入框完全在屏幕外，跳过（避免无效计算）
-                            if (!Rect.intersects(screenRect, viewRect)) return@postDelayed
-                            // 滑动控件的直接子View（内容容器）
-                            val contentView = getChildAt(0)
-                            // 最大可滚动距离
-                            val maxScrollY = (contentView?.height ?: height) - height
-                            // 计算输入框在滑动控件内的相对坐标（初始状态）
-                            val inputLocation = v.getScreenLocation()
-                            val scrollLocation = getScreenLocation()
-                            val inputYInScroll = inputLocation[1] - scrollLocation[1]
-                            // 定义滚动到顶后的处理逻辑
-                            val onScrollFinished = {
-                                // 二次校验：输入框仍聚焦且滚动已到顶
-                                if (actualInputView.isFocused && scrollY <= 2) {
-                                    // 计算输入框在顶部状态下的位置（此时scrollY=0）
-                                    val top = inputYInScroll
-                                    val bottom = top + v?.height.orZero
-                                    // 计算目标滚动位置（处理边界）
-                                    val targetScrollY = when {
-                                        top < statusBarHeight -> {
-                                            // 顶部边界：不小于0
-                                            maxOf(inputYInScroll - statusBarHeight, 0)
-                                        }
-                                        bottom > height -> {
-                                            // 底部边界：不大于最大可滚动距离
-                                            val temp = inputYInScroll + v?.height.orZero - height
-                                            minOf(temp, maxScrollY)
-                                        }
-                                        else -> 0 // 无需滚动
-                                    }
-                                    // 执行最终滚动
-                                    smoothScrollTo(0, targetScrollY)
-                                }
-                                // 移除监听，避免内存泄漏
-                                setOnScrollChangeListener(null as NestedScrollView.OnScrollChangeListener?)
-                            }
-                            // 设置滚动监听，等待滚动到顶
-                            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                                // 当滚动到顶（scrollY == 0）且滚动状态停止（oldScrollY == scrollY）/ 允许 scrollY <= 2，视为已到顶
-                                if (scrollY <= 2 && oldScrollY == scrollY) {
-                                    onScrollFinished()
-                                }
-                            }
-                            // 启动滚动到顶
-                            smoothScrollTo(0, 0)
-                        }, 50)
-                    }
-                }
-                // 标记“已绑定监听”，存入tag
-                actualInputView.setTag(R.id.theme_input_focus_tag, true)
+        // 从 tag 中获取当前实例的 lastImeHeight，默认为 0
+        val lastImeHeight = getTag(R.id.theme_ime_height_tag) as? Int ?: 0
+        // 只有当任意值变化时，才触发回调（避免频繁调用）
+        if (imeHeight != lastImeHeight) {
+            // 保存当前值到 tag 中
+            setTag(R.id.theme_ime_height_tag, imeHeight)
+            // 最外层父类布局的高度是不变的,此处拉取一次作为复位的计算值
+            val parentHeight = (root?.parent as? ViewGroup)?.height ?: return@doOnceAfterLayout
+            // 此处的 root 是 mBinding.root,我们设置它缩小/放大就可以让 NestedScrollView 被挤压从而实现滚动
+            if (hasIme) {
+                // 重设外层父类大小/页面采用的是 EdgeToEdge,一整个屏幕都是手机app的操作空间,所以要把系统弹出的输入法的底部高度加回去
+                root.size(height = parentHeight - imeHeight + navigationBarHeight)
+                onImeShow.invoke(imeHeight)
+            } else {
+                root.size(height = parentHeight)
+                onImeDismiss.invoke()
             }
         }
+        // 用tag判断是否已绑定过焦点监听，避免重复注册
+        val listenerTag = getTag(R.id.theme_input_focus_tag)
+        if (listenerTag == true) {
+            // 已绑定过，直接跳过
+            return@doOnceAfterLayout
+        }
+        // 立即转换为弱引用列表
+        val weakList = list.map { WeakReference(it) }
+        // 输入框获取焦点可能会滞后,此处使用 NestedScrollView 焦点监听, 只设置一次监听, 之后不会再触发
+        setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) return@setOnFocusChangeListener
+            // 动态获取当前真正持有焦点的 View
+            val focusedView = findFocus() ?: return@setOnFocusChangeListener
+            // 拿到真正的焦点 View
+            var current: View? = focusedView
+            // 匹配结果容器
+            var matchedRef: WeakReference<View?>? = null
+            // 从真正持有焦点的底层 View 出发，沿着父级链向上逐级查找，直到找到那个在 weakList 中注册过的自定义控件
+            while (current != null && matchedRef == null) {
+                matchedRef = weakList.firstOrNull { ref ->
+                    ref.get() === current
+                }
+                current = current.parent as? View
+            }
+            // 如果遍历到根节点都没找到，说明当前获得焦点的 View 不属于我们管理的输入框集合
+            matchedRef ?: return@setOnFocusChangeListener
+            // 延迟一小段时间（确保焦点稳定），再执行滚动
+            postDelayed({
+                // View 已销毁则跳过
+                if (!isAttachedToWindow) return@postDelayed
+                // Lamba 内部会强持有对象,此处重新赋值
+                val safeView = matchedRef.get() ?: return@postDelayed
+                val currentInputView = getActualInputView(safeView) ?: return@postDelayed
+                // 校验输入框是否至少部分在屏幕内
+                val screenRect = Rect()
+                // 屏幕可视区域（排除状态栏/软键盘）
+                safeView.getWindowVisibleDisplayFrame(screenRect)
+                val viewRect = Rect()
+                // 输入框在屏幕上的可见区域
+                safeView.getGlobalVisibleRect(viewRect)
+                // 输入框完全在屏幕外，跳过（避免无效计算）
+                if (!Rect.intersects(screenRect, viewRect)) return@postDelayed
+                // 滑动控件的直接子View（内容容器）
+                val contentView = getChildAt(0)
+                // 最大可滚动距离
+                val maxScrollY = (contentView?.height ?: height) - height
+                // 计算输入框在滑动控件内的相对坐标（初始状态）
+                val inputLocation = safeView.getScreenLocation()
+                val scrollLocation = getScreenLocation()
+                val inputYInScroll = inputLocation[1] - scrollLocation[1]
+                // 设置新监听前，无条件清除上一个残留的滚动监听
+                setOnScrollChangeListener(null as NestedScrollView.OnScrollChangeListener?)
+                // 定义滚动到顶后的处理逻辑
+                val onScrollFinished = {
+                    // 二次校验：输入框仍聚焦且滚动已到顶
+                    if (currentInputView.isFocused && scrollY <= 2) {
+                        // 计算输入框在顶部状态下的位置（此时scrollY=0）
+                        val top = inputYInScroll
+                        val bottom = top + safeView.height
+                        // 计算目标滚动位置（处理边界）
+                        val targetScrollY = when {
+                            top < statusBarHeight -> {
+                                // 顶部边界：不小于0
+                                maxOf(inputYInScroll - statusBarHeight, 0)
+                            }
+                            bottom > height -> {
+                                // 底部边界：不大于最大可滚动距离
+                                val temp = inputYInScroll + safeView.height - height
+                                minOf(temp, maxScrollY)
+                            }
+                            else -> 0 // 无需滚动
+                        }
+                        // 执行最终滚动
+                        smoothScrollTo(0, targetScrollY)
+                    }
+                    // 移除监听，避免内存泄漏
+                    setOnScrollChangeListener(null as NestedScrollView.OnScrollChangeListener?)
+                }
+                // 设置滚动监听，等待滚动到顶
+                setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    // 当滚动到顶（scrollY == 0）且滚动状态停止（oldScrollY == scrollY）/ 允许 scrollY <= 2，视为已到顶
+                    if (scrollY <= 2 && oldScrollY == scrollY) {
+                        onScrollFinished()
+                    }
+                }
+                // 启动滚动到顶
+                smoothScrollTo(0, 0)
+            }, 50)
+        }
+        // 标记“已绑定监听”，存入tag
+        setTag(R.id.theme_input_focus_tag, true)
     }
 }
 
@@ -545,48 +536,93 @@ object ExtraNumber {
     /**
      * dp → 转成 手机真实像素 px
      */
-    fun Number?.dp(context: Context = BaseApplication.instance.applicationContext): Int {
-        if (this == null) return 0
-        return dpFloat(context).toInt()
+//    fun Number?.dp(context: Context = BaseApplication.instance.applicationContext): Int {
+//        if (this == null) return 0
+//        return dpFloat(context).toInt()
+//    }
+//
+//    fun Number?.dpFloat(context: Context = BaseApplication.instance.applicationContext): Float {
+//        if (this == null) return 0f
+//        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, this.toFloat(), context.resources.displayMetrics)
+//    }
+    fun Number?.dp(activity: Activity? = AppManager.currentActivity()): Int {
+        if (this == null || activity == null) return 0
+        return dpFloat(activity).toInt()
     }
 
-    fun Number?.dpFloat(context: Context = BaseApplication.instance.applicationContext): Float {
-        if (this == null) return 0f
+    fun Number?.dpFloat(activity: Activity? = AppManager.currentActivity()): Float {
+        if (this == null || activity == null) return 0f
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, this.toFloat(), activity.resources.displayMetrics)
+    }
+
+    /**
+     * 原生dp转px，使用传入context的resources，不走AutoSize，不拿全局currentActivity
+     * 专门用于通知、widget、前台服务等系统渲染UI尺寸
+     */
+    fun Number?.sysDp(context: Context? = BaseApplication.instance.applicationContext): Int {
+        if (this == null || context == null) return 0
+        return sysDpFloat(context).toInt()
+    }
+
+    fun Number?.sysDpFloat(context: Context? = BaseApplication.instance.applicationContext): Float {
+        if (this == null || context == null) return 0f
         return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, this.toFloat(), context.resources.displayMetrics)
     }
 
     /**
      * 设计图尺寸转换为实际尺寸
      */
-    fun Number?.pt(context: Context = BaseApplication.instance.applicationContext): Int {
-        if (this == null) return 0
-        return getRealSize(context, this.toDouble())
+//    fun Number?.pt(context: Context = BaseApplication.instance.applicationContext): Int {
+//        if (this == null) return 0
+//        return getRealSize(context, this.toDouble())
+//    }
+    fun Number?.pt(activity: Activity? = AppManager.currentActivity()): Int {
+        if (this == null || activity == null) return 0
+        return getRealSize(activity, this.toDouble())
     }
 
     /**
      * 设计图尺寸转换为实际尺寸
      */
-    fun Number?.ptFloat(context: Context = BaseApplication.instance.applicationContext): Float {
-        if (this == null) return 0f
-        return getRealSizeFloat(context, this.toFloat())
+//    fun Number?.ptFloat(context: Context = BaseApplication.instance.applicationContext): Float {
+//        if (this == null) return 0f
+//        return getRealSizeFloat(context, this.toFloat())
+//    }
+    fun Number?.ptFloat(activity: Activity? = AppManager.currentActivity()): Float {
+        if (this == null || activity == null) return 0f
+        return getRealSizeFloat(activity, this.toFloat())
     }
 
     /**
      * 将设计稿中的长度（dp）转换为实际屏幕上的像素值（px） -> 若输入值≤0 则返回 0，结果最小为 1 像素
-     * @return 像素值（px）计算公式：实际像素 = 设计稿长度 × 屏幕实际宽度 ÷ 设计稿宽度。
+     * @return 像素值（px）计算公式：实际像素 = 设计稿长度 × 屏幕实际宽度 ÷ 设计稿宽度
+     * 1) 旧版本基于【整机物理屏幕宽度】做 AutoSize 缩放
+     * 2) 新版本基于【当前 Activity 窗口宽度（WindowMetrics）】做 AutoSize 缩放
      */
-    private fun getRealSize(context: Context, length: Double): Int {
+//    private fun getRealSize(context: Context, length: Double): Int {
+//        if (length <= 0) return 0
+//        return (length * screenWidth(context).toDouble() / designWidth).toInt().min(1)
+//    }
+    private fun getRealSize(activity: Activity, length: Double): Int {
         if (length <= 0) return 0
-        return (length * screenWidth(context).toDouble() / designWidth).toInt().min(1)
+        val (windowW, _) = getCurrentActivityWindowSizePx(activity as? FragmentActivity)
+        val px = length * windowW.toDouble() / designWidth
+        return px.toInt().min(1)
     }
 
     /**
      * 将设计稿中的长度（dp）转换为实际屏幕上的像素值（px）
      * @return 像素值（px）Float 类型的实际尺寸，适用于需要更精确值的场景（如动画）
      */
-    private fun getRealSizeFloat(context: Context, length: Float): Float {
+//    private fun getRealSizeFloat(context: Context, length: Float): Float {
+//        if (length <= 0) return 0f
+//        return (length * screenWidth(context).toFloat() / designWidth.toFloat()).coerceAtLeast(1f)
+//    }
+    private fun getRealSizeFloat(activity: Activity, length: Float): Float {
         if (length <= 0) return 0f
-        return (length * screenWidth(context).toFloat() / designWidth.toFloat()).coerceAtLeast(1f)
+        val (windowW, _) = getCurrentActivityWindowSizePx(activity as? FragmentActivity)
+        val px = length * windowW.toFloat() / designWidth.toFloat()
+        return px.coerceAtLeast(1f)
     }
 
 }

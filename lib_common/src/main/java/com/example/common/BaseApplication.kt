@@ -6,8 +6,11 @@ import android.app.Application
 import android.os.Build
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
+import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.ColorRes
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -15,31 +18,47 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.example.common.base.BaseActivity
 import com.example.common.base.OnFinishListener
 import com.example.common.base.page.PageInterceptor
+import com.example.common.base.page.extractRouteLastSegment
 import com.example.common.base.proxy.ApplicationActivityLifecycleCallbacks
+import com.example.common.config.Constants.SOCKET_ADVERTISE_URL
+import com.example.common.config.Constants.SOCKET_DEAL_URL
+import com.example.common.config.Constants.SOCKET_FUNDS_URL
 import com.example.common.config.RouterPath
 import com.example.common.config.ServerConfig
+import com.example.common.network.socket.SocketEventCode.EVENT_SOCKET_ADVERTISE
+import com.example.common.network.socket.SocketEventCode.EVENT_SOCKET_DEAL
+import com.example.common.network.socket.SocketEventCode.EVENT_SOCKET_FUNDS
+import com.example.common.network.socket.topic.WebSocketTopic
 import com.example.common.utils.NetWorkUtil
+import com.example.common.utils.ScreenUtil.shouldUseWhiteSystemBarsForRes
+import com.example.common.utils.builder.SnackBarBuilder
+import com.example.common.utils.builder.SnackBarBuilder.SnackBarAction
 import com.example.common.utils.builder.ToastBuilder
+import com.example.common.utils.function.color
 import com.example.common.utils.function.pt
-import com.example.common.utils.helper.ConfigHelper
+import com.example.common.utils.helper.ConfigHelper.isPrivacyPolicyAccepted
 import com.example.common.utils.manager.AppManager
 import com.example.common.widget.xrecyclerview.refresh.ProjectRefreshFooter
 import com.example.common.widget.xrecyclerview.refresh.ProjectRefreshHeader
+import com.example.framework.utils.function.serviceStateMap
 import com.example.framework.utils.function.string
 import com.example.framework.utils.function.value.DateFormat.clearThreadLocalCache
+import com.example.framework.utils.function.value.DateFormat.resetServiceTime
 import com.example.framework.utils.function.value.isDebug
-import com.example.framework.utils.function.value.minute
+import com.example.framework.utils.function.value.minutesMs
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.view.padding
 import com.example.framework.utils.function.view.textColor
 import com.example.framework.utils.function.view.textSize
 import com.example.glide.ImageLoader
+import com.google.android.material.snackbar.Snackbar
 import com.scwang.smart.refresh.layout.SmartRefreshLayout
 import com.tencent.mmkv.MMKV
 import com.therouter.TheRouter
 import com.therouter.router.setRouterInterceptor
 import com.therouter.theRouterInited
 import me.jessyan.autosize.AutoSizeConfig
+import me.jessyan.autosize.external.ExternalAdaptInfo
 import me.jessyan.autosize.unit.Subunits
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,12 +72,12 @@ abstract class BaseApplication : Application() {
     private var onStateChangedListener: (isForeground: Boolean) -> Unit = {}
     private var onPrivacyAgreedListener: (isAgreed: Boolean) -> Unit = {}
     private val excludedRouterPaths by lazy {
-        listOf(
+        setOf(
             RouterPath.MainActivity,
             RouterPath.SplashActivity,
 //            RouterPath.LinkActivity,
 //            RouterPath.LinkHandlerActivity
-        ).map { it.replace("/app/", "").lowercase(Locale.getDefault()) }.toSet()
+        ).map { it.extractRouteLastSegment() }
     }
 
     companion object {
@@ -85,9 +104,14 @@ abstract class BaseApplication : Application() {
         // 初次赋值
         lastClickTime.set(SystemClock.elapsedRealtime())
         isFirstLaunch.set(true)
+        // 进程重启后，所有服务必然已停止，直接清空
+        serviceStateMap.clear()
         // 布局初始化
         AutoSizeConfig.getInstance()
             .setBaseOnWidth(true)
+            .setCustomFragment(true)
+            .setExcludeFontScale(true)
+            .setUseDeviceSize(true)
             .unitsManager
             .setSupportDP(false)
             .setSupportSP(false)
@@ -98,7 +122,6 @@ abstract class BaseApplication : Application() {
         ServerConfig.init()
         // 注册网络监听
         NetWorkUtil.init(ProcessLifecycleOwner.get())
-//        initReceiver()
         // 防止短时间内多次点击，弹出多个activity 或者 dialog ，等操作
         registerActivityLifecycleCallbacks(ApplicationActivityLifecycleCallbacks())
         // 路由跳转初始化
@@ -107,11 +130,14 @@ abstract class BaseApplication : Application() {
         initListener()
         // 全局刷新控件的样式
         initSmartRefresh()
-        // 全局toast
+        // 全局toast/snackbar
         initToast()
+        initSnackBar()
+        // 初始化socket
+        initSocket()
         // 全局进程
         initLifecycle()
-        // 初始化友盟/人脸识别->延后
+        // 初始化友盟/人脸识别 -> 延后
         initPrivacyAgreed()
     }
 
@@ -126,12 +152,6 @@ abstract class BaseApplication : Application() {
         setRouterInterceptor(PageInterceptor())
     }
 
-//    private fun initReceiver() {
-//        doOnReceiver(ProcessLifecycleOwner.get(), NetworkReceiver().apply {
-//            listener = { if (it) EVENT_ONLINE.post() else EVENT_OFFLINE.post() }
-//        }, NetworkReceiver.filter)
-//    }
-
     private fun initListener() {
         // 所有继承了BaseActivity的页面在应用进程内都有关闭监听
         BaseActivity.onFinishListener = object : OnFinishListener {
@@ -145,7 +165,7 @@ abstract class BaseApplication : Application() {
                 if (excludedRouterPaths.contains(clazzName)) return
                 // 判断当前选中位于最前端的用户页面是否是关闭的页面,以及当前任务栈内是否只存在一个页面
                 if (AppManager.currentActivity() != act) return
-                if (AppManager.dequeCount <= 1) {
+                if (AppManager.customStackActivityCount <= 1) {
                     // 拉起首页(配置了singleTask,栈内不会重复)
                     needOpenHome.set(false)
                     TheRouter.build(RouterPath.MainActivity).navigation()
@@ -166,40 +186,74 @@ abstract class BaseApplication : Application() {
     }
 
     private fun initToast() {
-        ToastBuilder.setResToastBuilder { message, length ->
-            val toast = Toast(instance)
-            // 设置Toast要显示的位置，居中，X轴偏移0个单位，Y轴偏移0个单位，
-            toast.setGravity(Gravity.CENTER, 0, 0)
-            // 设置显示时间
-            toast.duration = length
-            val view = TextView(instance)
-            view.text = string(message)
-            view.setBackgroundResource(R.drawable.shape_toast)
-//            view.background = drawable
-            view.minHeight = 40.pt
-            view.minWidth = 190.pt
-            view.padding(start = 20.pt, end = 20.pt, top = 5.pt, bottom = 5.pt)
-            view.gravity = Gravity.CENTER
-            view.textSize(R.dimen.textSize14)
-            view.textColor(R.color.textWhite)
-            toast.view = view
-            return@setResToastBuilder toast
+        ToastBuilder.setResToastBuilder { resId, length ->
+            buildStyledToast(string(resId), length)
         }
         ToastBuilder.setTextToastBuilder { message, length ->
-            val toast = Toast(instance)
-            toast.setGravity(Gravity.CENTER, 0, 0)
-            toast.duration = length
-            val view = TextView(instance)
-            view.text = message
-            view.setBackgroundResource(R.drawable.shape_toast)
-            view.minHeight = 40.pt
-            view.minWidth = 190.pt
-            view.padding(start = 20.pt, end = 20.pt, top = 5.pt, bottom = 5.pt)
-            view.gravity = Gravity.CENTER
-            view.textSize(R.dimen.textSize14)
-            view.textColor(R.color.textWhite)
-            toast.view = view
-            return@setTextToastBuilder toast
+            buildStyledToast(message, length)
+        }
+    }
+
+    private fun buildStyledToast(text: String, length: Int): Toast {
+        val toast = Toast(instance)
+        // 设置Toast要显示的位置，居中，X轴偏移0个单位，Y轴偏移0个单位
+        toast.setGravity(Gravity.CENTER, 0, 0)
+        toast.duration = length
+        val view = TextView(instance)
+        view.text = text
+        view.setBackgroundResource(R.drawable.shape_toast)
+        view.minHeight = 40.pt
+        view.minWidth = 190.pt
+        view.padding(start = 20.pt, end = 20.pt, top = 5.pt, bottom = 5.pt)
+        view.gravity = Gravity.CENTER
+        view.textSize(R.dimen.textSize14)
+        view.textColor(R.color.textWhite)
+        toast.view = view
+        return toast
+    }
+
+    private fun initSnackBar() {
+        SnackBarBuilder.setResSnackBarBuilder { view, resId, length, navigationBarColor, action ->
+            buildStyledSnackBar(view, string(resId), length, navigationBarColor, action)
+        }
+        SnackBarBuilder.setTextSnackBarBuilder { view, message, length, navigationBarColor, action ->
+            buildStyledSnackBar(view, message, length, navigationBarColor, action)
+        }
+    }
+
+    private fun buildStyledSnackBar(view: View, text: String, length: Int, @ColorRes navigationBarColor: Int, action: SnackBarAction?): Snackbar {
+        val snackBar = Snackbar.make(view, text, length)
+        val root = snackBar.view
+        val textColorRes = if (shouldUseWhiteSystemBarsForRes(navigationBarColor)) R.color.textWhite else R.color.textBlack
+        // 提示内容
+        snackBar.setBackgroundTint(color(navigationBarColor))
+        snackBar.setTextColor(color(textColorRes))
+        val snackBarText = root.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)
+        snackBarText.textSize(R.dimen.textSize14)
+        // 提示按钮
+        if (null != action) {
+            when (action) {
+                is SnackBarAction.Text -> snackBar.setAction(action.text, action.listener)
+                is SnackBarAction.ResText -> snackBar.setAction(string(action.resId), action.listener)
+            }
+            snackBar.setActionTextColor(color(action.actionTextColorRes ?: textColorRes))
+            val snackBarAction = root.findViewById<Button>(com.google.android.material.R.id.snackbar_action)
+            snackBarAction.textSize(R.dimen.textSize12)
+        }
+        return snackBar
+    }
+
+    private fun initSocket() {
+        WebSocketTopic.setOnProxyListener { url, data ->
+            val payload = data?.payload
+            when (url) {
+                SOCKET_DEAL_URL -> EVENT_SOCKET_DEAL.post(payload)
+                SOCKET_ADVERTISE_URL -> EVENT_SOCKET_ADVERTISE.post(payload)
+                SOCKET_FUNDS_URL -> EVENT_SOCKET_FUNDS.post(payload)
+            }
+        }
+        WebSocketTopic.setOnMessageListener {
+
         }
     }
 
@@ -223,7 +277,7 @@ abstract class BaseApplication : Application() {
                             val stampTimeDiff = System.currentTimeMillis() - timeStamp
                             val nanoTimeDiff = (System.nanoTime() - timeNano) / 1000000L
                             // 此处多个第三方可重新初始化(超过120分钟就重新初始化，避免过期)
-                            if (stampTimeDiff - nanoTimeDiff > 120.minute) {
+                            if (stampTimeDiff - nanoTimeDiff > 120.minutesMs) {
                                 onStateChangedListener.invoke(true)
                             }
                             timeStamp = System.currentTimeMillis()
@@ -237,8 +291,8 @@ abstract class BaseApplication : Application() {
                         } catch (e: Exception) {
                             e.printStackTrace()
                             false
-                        }
-                        if (!isAnyProcessForeground.orFalse) {
+                        }.orFalse
+                        if (!isAnyProcessForeground) {
                             isForeground.set(false)
 //                            EventCode.EVENT_BACKGROUND.post()
                             onStateChangedListener.invoke(false)
@@ -246,22 +300,25 @@ abstract class BaseApplication : Application() {
                             timeNano = System.nanoTime()
                         }
                     }
+                    Lifecycle.Event.ON_DESTROY -> {
+                        source.lifecycle.removeObserver(this)
+                    }
                     else -> {}
                 }
             }
         })
     }
 
-    protected fun setOnStateChangedListener(onStateChangedListener: (isForeground: Boolean) -> Unit) {
-        this.onStateChangedListener = onStateChangedListener
+    protected fun setOnStateChangedListener(listener: (isForeground: Boolean) -> Unit) {
+        this.onStateChangedListener = listener
     }
 
-    protected fun setOnPrivacyAgreedListener(onPrivacyAgreedListener: (agreed: Boolean) -> Unit) {
-        this.onPrivacyAgreedListener = onPrivacyAgreedListener
+    protected fun setOnPrivacyAgreedListener(listener: (agreed: Boolean) -> Unit) {
+        this.onPrivacyAgreedListener = listener
     }
 
     fun initPrivacyAgreed(isBaseLoaded: Boolean = true) {
-        if (ConfigHelper.getPrivacyAgreed()) {
+        if (isPrivacyPolicyAccepted) {
             if (isBaseLoaded) {
 //            // 友盟日志收集
 //            initUM()
@@ -271,6 +328,20 @@ abstract class BaseApplication : Application() {
             onPrivacyAgreedListener.invoke(true)
         } else {
             onPrivacyAgreedListener.invoke(false)
+        }
+    }
+
+    /**
+     * 批量注册三方库 Activity 的外部适配信息
+     * @param activityClasses 多个三方Activity Class可变参数
+     * @param isBaseOnWidth 是否以宽度为基准进行适配，默认 true
+     * @param designWidthInDp 设计图基准宽度(dp)，不传使用全局AutoSize配置
+     */
+    fun addExternalAdaptActivity(vararg activityClasses: Class<*>, isBaseOnWidth: Boolean = true, designWidthInDp: Float = AutoSizeConfig.getInstance().designWidthInDp.toFloat()) {
+        val safeDesignWidth = if (designWidthInDp > 0f) designWidthInDp else 375f
+        val manager = AutoSizeConfig.getInstance().externalAdaptManager
+        activityClasses.forEach { clazz ->
+            manager.addExternalAdaptInfoOfActivity(clazz, ExternalAdaptInfo(isBaseOnWidth, safeDesignWidth))
         }
     }
 
@@ -303,6 +374,7 @@ abstract class BaseApplication : Application() {
 
     override fun onTerminate() {
         super.onTerminate()
+        resetServiceTime()
         clearThreadLocalCache()
     }
 

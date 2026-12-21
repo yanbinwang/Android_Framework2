@@ -1,21 +1,22 @@
 [versions]
 #--------------------------------------------- settings.gradle版本 ---------------------------------------------
-agp = "9.2.1"
-kotlin = "2.4.0"
-ksp = "2.3.5" # https://github.com/google/ksp/releases
+agp = "9.5.3"
+kotlin = "2.4.21"
+ksp = "2.3.14" # https://github.com/google/ksp/releases
 #--------------------------------------------- 模块测试库版本 ---------------------------------------------
 junit = "4.13.2"
 junitVersion = "1.1.5"
 espressoCore = "3.5.1"
 #--------------------------------------------- 安卓x库版本 ---------------------------------------------
 appcompat = "1.7.1"
-constraintlayout = "2.1.4"
-recyclerview = "1.3.0"
+constraintlayout = "2.2.1"
+recyclerview = "1.4.0"
 splashscreen = "1.0.1"
-coreKtx = "1.15.0"
+window = "1.5.1"
+coreKtx = "1.16.0"
 lifecycleRuntimeKtx = "2.10.0" # runtime库包含了viewmodel，livedata等一系列jetpack库
 #--------------------------------------------- google扩展控件版本 ---------------------------------------------
-material = "1.10.0"
+material = "1.14.0"
 flexbox = "3.0.0"
 #--------------------------------------------- 网络请求库retrofit2版本 ---------------------------------------------
 retrofit = "3.0.0"
@@ -26,12 +27,13 @@ therouter = "1.3.2"
 recovery = "1.0.0"
 #leakcanary = "2.11"
 #--------------------------------------------- 其余三方控件版本 ---------------------------------------------
+emoji = "5.1.1"
 androidAutoSize = "v1.2.1"
-mmkvStatic = "2.4.0"
+mmkvStatic = "2.4.3"
 newbieGuide = "v2.4.4"
 refreshLayoutKernel = "3.0.0-alpha"
-xxpermissions = "25.2"
-immersionbar = "3.2.2"
+xxpermissions = "28.3"
+immersionbar = "3.3.3"
 stomp = "5.0.0"
 #---------------------------------------------全局版本配置---------------------------------------------
 compileSdkVersion = "37" # 构建版本号
@@ -58,6 +60,8 @@ androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version
 androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
 androidx-recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
 androidx-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "splashscreen" }
+androidx-window = { group = "androidx.window", name = "window", version.ref = "window" }
+androidx-window-core = { group = "androidx.window", name = "window-core-android", version.ref = "window" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
 
@@ -78,6 +82,7 @@ debugging-recovery = { group = "com.zxy.android", name = "recovery", version.ref
 #debugging-leakcanary = { group = "com.squareup.leakcanary", name = "leakcanary-android", version.ref = "leakcanary" } # 内存泄露捕捉
 
 # 其余三方控件
+emoji = { module = "com.vdurmont:emoji-java", version.ref = "emoji" }
 autosize = { group = "com.github.JessYanCoding", name = "AndroidAutoSize", version.ref = "androidAutoSize" } # 今日头条布局兼容
 mmkv = { group = "com.tencent", name = "mmkv-static", version.ref = "mmkvStatic" } # 腾讯读写库
 guide = { group = "com.github.huburt-Hu", name = "NewbieGuide", version.ref = "newbieGuide" } # 遮罩引导
@@ -102,7 +107,7 @@ therouter-gradle = { id = "cn.therouter", version.ref = "therouter" }
 # Android 仪器化测试库
 androidx-testing = ["androidx-junit", "androidx-espresso-core"]
 # AndroidX 核心库
-androidx-general-core = ["androidx-appcompat", "androidx-constraintlayout", "androidx-recyclerview", "androidx-splashscreen", "androidx-core-ktx", "androidx-lifecycle-runtime-ktx"]
+androidx-general-core = ["androidx-appcompat", "androidx-constraintlayout", "androidx-recyclerview", "androidx-splashscreen", "androidx-window", "androidx-window-core", "androidx-core-ktx", "androidx-lifecycle-runtime-ktx"]
 # Google 扩展控件库
 google-extensions = ["google-material", "google-flexbox"]
 # 网络请求库

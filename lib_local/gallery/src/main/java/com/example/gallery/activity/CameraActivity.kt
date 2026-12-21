@@ -1,9 +1,9 @@
 package com.example.gallery.activity
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.os.Build
 import android.os.Bundle
 import android.view.MotionEvent
 import androidx.appcompat.app.AppCompatActivity
@@ -16,7 +16,10 @@ import com.example.common.utils.function.pullUpVideo
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
 import com.example.framework.utils.function.intentInt
 import com.example.framework.utils.function.intentLong
-import com.example.framework.utils.function.value.hour
+import com.example.framework.utils.function.overrideTransition
+import com.example.framework.utils.function.safeSetRequestedOrientation
+import com.example.framework.utils.function.startActivity
+import com.example.framework.utils.function.value.hoursMs
 import com.example.gallery.R
 
 /**
@@ -29,7 +32,7 @@ internal class CameraActivity : AppCompatActivity() {
     private var mFilePath: String? = null
     private val mFunction by lazy { intentInt(CAMERA_FUNCTION, CAMERA_FUNCTION_IMAGE) }
     private val mQuality by lazy { intentInt(CAMERA_QUALITY, 0) }
-    private val mLimitDuration by lazy { intentLong(CAMERA_DURATION, 1.hour) }
+    private val mLimitDuration by lazy { intentLong(CAMERA_DURATION, 1.hoursMs) }
     private val mLimitBytes by lazy { intentLong(CAMERA_BYTES, 10L) }
 
     companion object {
@@ -58,27 +61,31 @@ internal class CameraActivity : AppCompatActivity() {
             onResult = {
                 listener.invoke(it)
             }
-            val intent = Intent(this, CameraActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.putExtra(CAMERA_FUNCTION, CAMERA_FUNCTION_IMAGE)
-            startActivity(intent)
+//            val intent = Intent(this, CameraActivity::class.java)
+//            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+//            intent.putExtra(CAMERA_FUNCTION, CAMERA_FUNCTION_IMAGE)
+//            startActivity(intent)
+            startActivity(CameraActivity::class.java, CAMERA_FUNCTION to CAMERA_FUNCTION_IMAGE)
+            (this as? Activity)?.overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         }
 
         /**
          * 录像
          */
-        fun Context?.recordVideo(maxDurationMs: Long = 1.hour, maxSizeMb: Long = 10L, quality: Int = 0, listener: (albumPath: String) -> Unit = {}) {
+        fun Context?.recordVideo(maxDurationMs: Long = 1.hoursMs, maxSizeMb: Long = 10L, quality: Int = 0, listener: (albumPath: String) -> Unit = {}) {
             this ?: return
             onResult = {
                 listener.invoke(it)
             }
-            val intent = Intent(this, CameraActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.putExtra(CAMERA_FUNCTION, CAMERA_FUNCTION_VIDEO)
-            intent.putExtra(CAMERA_QUALITY, quality)
-            intent.putExtra(CAMERA_DURATION, maxDurationMs)
-            intent.putExtra(CAMERA_BYTES, maxSizeMb)
-            startActivity(intent)
+//            val intent = Intent(this, CameraActivity::class.java)
+//            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+//            intent.putExtra(CAMERA_FUNCTION, CAMERA_FUNCTION_VIDEO)
+//            intent.putExtra(CAMERA_QUALITY, quality)
+//            intent.putExtra(CAMERA_DURATION, maxDurationMs)
+//            intent.putExtra(CAMERA_BYTES, maxSizeMb)
+//            startActivity(intent)
+            startActivity(CameraActivity::class.java, CAMERA_FUNCTION to CAMERA_FUNCTION_VIDEO, CAMERA_QUALITY to quality, CAMERA_DURATION to maxDurationMs, CAMERA_BYTES to maxSizeMb)
+            (this as? Activity)?.overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         }
 
         /**
@@ -89,23 +96,21 @@ internal class CameraActivity : AppCompatActivity() {
             onResult = {
                 listener.invoke(it)
             }
-            val intent = Intent(this, CameraActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.putExtra(CAMERA_FUNCTION, CAMERA_FUNCTION_ALBUM)
-            startActivity(intent)
+//            val intent = Intent(this, CameraActivity::class.java)
+//            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+//            intent.putExtra(CAMERA_FUNCTION, CAMERA_FUNCTION_ALBUM)
+//            startActivity(intent)
+            startActivity(CameraActivity::class.java, CAMERA_FUNCTION to CAMERA_FUNCTION_ALBUM)
+            (this as? Activity)?.overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 禁用过渡动画
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         // 强制竖屏（统一适配，避免横屏回调异常）
-        requestedOrientation = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.O) {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        safeSetRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         initData()
     }
 
@@ -132,7 +137,7 @@ internal class CameraActivity : AppCompatActivity() {
                 finish()
             }
             else -> {
-                schedule(this, {
+                schedule({
                     finish()
                 }, 500)
             }
@@ -158,7 +163,7 @@ internal class CameraActivity : AppCompatActivity() {
     override fun finish() {
         super.finish()
         // 关闭时也禁用动画，避免闪屏
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
     }
 
 }

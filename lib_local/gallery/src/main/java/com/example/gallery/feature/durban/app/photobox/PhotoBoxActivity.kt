@@ -10,6 +10,7 @@ import com.example.framework.utils.function.intentInt
 import com.example.framework.utils.function.intentParcelable
 import com.example.framework.utils.function.intentString
 import com.example.framework.utils.function.intentStringArrayList
+import com.example.framework.utils.function.overrideTransition
 import com.example.gallery.R
 import com.example.gallery.base.BaseActivity
 import com.example.gallery.feature.durban.Durban
@@ -151,8 +152,8 @@ internal class PhotoBoxActivity : BaseActivity(), Contract.PhotoBoxPresenter {
 
     override fun finish() {
         super.finish()
-//        overridePendingTransition(R.anim.set_alpha_in, R.anim.set_alpha_out)
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+//        overrideTransition(R.anim.set_alpha_in, R.anim.set_alpha_out)
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
     }
 
 }

@@ -3,6 +3,7 @@ package com.example.framework.utils.function.view
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Paint
@@ -22,6 +23,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewParent
 import android.view.ViewTreeObserver
+import android.view.Window
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.AlphaAnimation
@@ -46,13 +48,14 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.FontRes
 import androidx.annotation.LayoutRes
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.animation.doOnEnd
-import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -66,11 +69,11 @@ import com.example.framework.utils.function.dimen
 import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.drawable
 import com.example.framework.utils.function.font
+import com.example.framework.utils.function.getTypedDrawable
 import com.example.framework.utils.function.inflate
 import com.example.framework.utils.function.string
 import com.example.framework.utils.function.value.orZero
-import com.example.framework.utils.logE
-import com.example.framework.utils.logWTF
+import com.example.framework.utils.logA
 import com.google.android.material.appbar.AppBarLayout
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -78,8 +81,7 @@ import kotlin.math.abs
 
 //------------------------------------view扩展函数类------------------------------------
 /**
- * 防止重复点击
- * 默认500ms
+ * 防重复点击，默认间隔 500ms
  */
 fun View?.click(timeMS: Long = 500L, click: (v: View) -> Unit) {
     if (this == null) return
@@ -87,7 +89,7 @@ fun View?.click(timeMS: Long = 500L, click: (v: View) -> Unit) {
 }
 
 /**
- * 防止重复点击
+ * 传入 null 清空点击监听；非 null 使用默认 500ms 防抖
  */
 fun View?.click(click: ((v: View) -> Unit)?) {
     if (click == null) {
@@ -97,30 +99,45 @@ fun View?.click(click: ((v: View) -> Unit)?) {
     }
 }
 
-fun ((View) -> Unit).clicks(vararg v: View?, timeMS: Long = 500L) {
+/**
+ * 将同一个点击回调，批量绑定给多个 View
+ * ({ v: View ->
+ *     // 统一点击逻辑
+ *     when(v.id) {
+ *         R.id.btnA -> {}
+ *         R.id.btnB -> {}
+ *     }
+ * }).clicks(btnA, btnB
+ */
+fun ((View) -> Unit).clicks(vararg views: View?, timeMS: Long = 500L) {
     val listener = object : OnMultiClickListener(timeMS) {
         override fun onMultiClick(v: View) {
             this@clicks(v)
         }
     }
-    v.forEach {
-        it?.setOnClickListener(listener)
+    views.forEach { view ->
+        view?.setOnClickListener(listener)
     }
 }
 
-fun View.OnClickListener.clicks(vararg v: View?, timeMS: Long = 500L) {
+/**
+ * 将同一个 OnClickListener 批量绑定给多个 View
+ * 共用同一个 listener 实例，所有 View 共享同一个防抖时间戳
+ */
+fun View.OnClickListener.clicks(vararg views: View?, timeMS: Long = 500L) {
     val listener = object : OnMultiClickListener(timeMS) {
         override fun onMultiClick(v: View) {
             this@clicks.onClick(v)
         }
     }
-    v.forEach {
-        it?.setOnClickListener(listener)
+    views.forEach { view ->
+        view?.setOnClickListener(listener)
     }
 }
 
 /**
- * 清空点击
+ * 清空点击监听，置空 listener，并将 isClickable 置为 false
+ * 会覆盖 View 原有的 isClickable 属性
  */
 fun View?.clearClick() {
     if (this == null) return
@@ -129,7 +146,7 @@ fun View?.clearClick() {
 }
 
 /**
- * 显示view
+ * 显示
  */
 fun View?.visible() {
     if (this == null) return
@@ -138,7 +155,7 @@ fun View?.visible() {
 }
 
 /**
- * 不显示view
+ * 不显示
  */
 fun View?.invisible() {
     if (this == null) return
@@ -147,7 +164,7 @@ fun View?.invisible() {
 }
 
 /**
- * 隐藏view
+ * 隐藏
  */
 fun View?.gone() {
     if (this == null) return
@@ -192,18 +209,12 @@ fun View?.removeSelf() {
 }
 
 /**
- * 获取resources中的drawable
- */
-fun View?.dimen(@DimenRes res: Int): Float {
-    this ?: return 0f
-    return context.resources.getDimension(res)
-}
-
-/**
  * 背景
  */
+@SuppressLint("ResourceType")
 fun View?.background(@DrawableRes bg: Int) {
     if (this == null) return
+    if (bg < 0) return
     this.setBackgroundResource(bg)
 }
 
@@ -217,10 +228,10 @@ fun View?.clearBackground() {
 
 /**
  * 给 View 设置带圆角、按下、禁用状态的背景
- * @normalColor 正常颜色
- * @pressedColor 按下颜色
- * @disabledColor 禁用颜色
- * @radius 圆角半径
+ * @param normalColor 正常颜色
+ * @param pressedColor 按下颜色
+ * @param disabledColor 禁用颜色
+ * @param radius 圆角半径
  */
 fun View?.selectorRoundBackground(@ColorInt normalColor: Int, @ColorInt pressedColor: Int, @ColorInt disabledColor: Int, radius: Float) {
     if (this == null) return
@@ -253,7 +264,7 @@ fun View?.selectorRoundBackground(@ColorInt normalColor: Int, @ColorInt pressedC
 }
 
 /**
- * 设置margin，单位px
+ * 设置 margin，单位 px
  * marginStart/marginEnd 是系统提供的「相对布局属性」，在 LTR/RTL 布局下，系统会自动映射到 leftMargin/rightMargin，无需手动赋值同步
  */
 fun View?.margin(start: Int? = null, top: Int? = null, end: Int? = null, bottom: Int? = null) {
@@ -280,7 +291,7 @@ fun View?.marginAll(margin: Int) {
 }
 
 /**
- * 获取View的Margin，以默认左上右下（LTRB）的形式返回 IntArray，单位px
+ * 获取 View 的 Margin，以默认左上右下（LTRB）的形式返回 IntArray，单位px
  * 1) 优先返回 marginStart/marginEnd（兼容 XML 设置的横向Margin）
  * 2) 纵向返回 marginTop/marginBottom，不受布局方向影响
  */
@@ -298,7 +309,7 @@ fun View?.marginLtrb(): IntArray {
 }
 
 /**
- * 设置padding，单位px
+ * 设置 padding 单位 px
  */
 fun View?.padding(start: Int? = null, top: Int? = null, end: Int? = null, bottom: Int? = null) {
     if (this == null) return
@@ -311,7 +322,7 @@ fun View?.paddingAll(padding: Int) {
 }
 
 /**
- * 获取view的padding,以默认左上右下的形式返回
+ * 获取 View 的 padding,以默认左上右下的形式返回
  * 1) XML中设置paddingHorizontal -> 代码中能取到值 paddingStart 和 paddingEnd
  * 2) XML中设置paddingVertical -> 代码中取到值 paddingTop 和 paddingBottom
  */
@@ -328,9 +339,9 @@ fun View?.paddingLtrb(): IntArray {
 }
 
 /**
- * 调整view大小
- * @param width  可使用MATCH_PARENT和WRAP_CONTENT，传null或者不传为不变
- * @param height 可使用MATCH_PARENT和WRAP_CONTENT，传null或者不传为不变
+ * 调整 View 大小
+ * @param width  可使用 MATCH_PARENT 和 WRAP_CONTENT，传 null 或者不传为不变
+ * @param height 可使用 MATCH_PARENT 和 WRAP_CONTENT，传 null 或者不传为不变
  */
 fun View?.size(width: Int? = null, height: Int? = null) {
     if (this == null) return
@@ -341,7 +352,7 @@ fun View?.size(width: Int? = null, height: Int? = null) {
 }
 
 /**
- * view的weight（仅在LinearLayout下生效）
+ * View 的 weight（仅在 LinearLayout 下生效）
  */
 var View?.weight: Float
     get() {
@@ -353,7 +364,7 @@ var View?.weight: Float
     }
 
 /**
- * view的horizontalWeight（仅在ConstraintLayout下生效）
+ * View 的 horizontalWeight（仅在 ConstraintLayout 下生效）
  */
 var View?.horizontalWeight: Float
     get() {
@@ -365,7 +376,7 @@ var View?.horizontalWeight: Float
     }
 
 /**
- * view的verticalWeight（仅在ConstraintLayout下生效）
+ * View 的 verticalWeight（仅在 ConstraintLayout 下生效）
  */
 var View?.verticalWeight: Float
     get() {
@@ -377,7 +388,7 @@ var View?.verticalWeight: Float
     }
 
 /**
- * 设置layoutGravity，只对LinearLayout和FrameLayout有效，有需要则自行添加其他view
+ * 设置 layoutGravity，只对 LinearLayout 和 FrameLayout 有效，有需要则自行添加其他 View
  */
 var View?.layoutGravity: Int
     get() {
@@ -442,52 +453,58 @@ fun <T : View> View.findParentOfType(clazz: Class<T>): T? {
 }
 
 /**
- * 在layout完毕之后进行计算处理
+ * 在 layout 完毕之后进行计算处理
  */
 inline fun <T : View> T?.doOnceAfterLayout(crossinline listener: (T) -> Unit) {
     if (this == null) return
-    if (isLaidOut) {
-        // 如果视图已经完成布局，直接调用回调函数
-        listener(this)
-    } else {
-        // 如果视图还未完成布局，添加监听器
-        viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                viewTreeObserver.removeOnGlobalLayoutListener(this)
-                listener(this@doOnceAfterLayout)
-            }
-        })
+    val targetView = this
+    val hostAct = targetView.context as? Activity
+    // 如果视图已经完成布局，直接调用回调函数
+    if (targetView.isLaidOut) {
+        listener(targetView)
+        return
     }
+    // 如果视图还未完成布局，添加监听器
+    val observer = targetView.viewTreeObserver
+    if (!observer.isAlive) return
+    // 增加执行标记，防御队列积压多次回调
+    var executed = false
+    observer.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+        override fun onGlobalLayout() {
+            // 回调内重新拿真实observer实例，禁止使用外部缓存的observer
+            val realObserver = targetView.viewTreeObserver
+            try {
+                if (realObserver.isAlive) {
+                    realObserver.removeOnGlobalLayoutListener(this)
+                }
+            } catch (_: IllegalStateException) {
+                // 竞争：observer瞬间死亡，忽略
+            }
+            if (executed) return
+            executed = true
+            // View 归属的 Activity 已经销毁，不再执行业务回调
+            if (hostAct?.isDestroyed == true || hostAct?.isFinishing == true) {
+                return
+            }
+            listener(targetView)
+        }
+    })
 }
 
 /**
- * 列表频繁刷新时除外层重写equals和hashcode方法外，内部赋值再嵌套一层做比较
- * 一次性绑定 + 立即执行初始化逻辑：比如页面初始化时，给多个静态 View（不复用、不刷新）绑定固定数据，并立即设置样式 / 点击事件。
- * // 给3个按钮绑定不同的功能数据，并立即设置文本和点击事件
- * listOf(btn_a, btn_b, btn_c).forEachIndexed { index, btn ->
- *     btn.setItem<FunctionData>(FunctionData(index, "功能$index")) { view, data ->
- *         view.text = data?.name
- *         view.setOnClickListener { executeFunction(data?.type) }
- *     }
- * }
- * 避免重复写 “tag 判空 + 强转”：如果需要频繁通过 tag 给 View 传数据，且每次都要执行类似逻辑，用它能少写 tag as? T 的重复代码。
- */
-inline fun <T> View?.setItem(any: Any?, crossinline listener: (View, T?) -> Unit) {
-    if (this == null) return
-    if (null == tag) tag = any
-    listener.invoke(this, tag as? T)
-}
-
-/**
- * 获取view的LifecycleOwner
- * 如果你的 View 是在一个 Fragment 或者 Activity 中使用，而这个 Fragment 或 Activity 本身实现了 LifecycleOwner 接口
- * （在 AndroidX 中，Fragment 和 Activity 都默认实现了 LifecycleOwner 接口），那么你可以将 view.context 强制转换为 LifecycleOwner。
- * 但如果 View 的 context 是一个普通的 Context，比如是一个 Application 上下文，那么这种转换就会失败，因为 Application 通常没有实现 LifecycleOwner 接口。
- * ViewTreeLifecycleOwner 是 AndroidX 提供的更可靠的方式，它会从 View 树中查找最近的 LifecycleOwner
- * 1) View 已经「附加到窗口」（即 view.isAttachedToWindow == true）
- * —— 如果 View 还没加载完成（比如在 onCreate 早期、ViewStub 未 inflation），findViewTreeLifecycleOwner() 会返回 null
- * 2) View 所在的 View 树中，确实存在 LifecycleOwner（比如 Activity、Fragment 托管的 View）
- * —— 纯 Dialog、Toast 中的 View 可能找不到（因为它们不是 LifecycleOwner 托管）。
+ * 获取当前 View 树绑定的 [LifecycleOwner] 沿着View树向上查找tag标记的最近LifecycleOwner
+ * 1) Activity 内 View：返回 Activity 本身
+ * 2) Fragment 内 View：返回 fragment.viewLifecycleOwner（视图生命周期，onDestroyView销毁）
+ * 3) 不要使用 view.context 强转 LifecycleOwner：
+ *  (1) Fragment 中 view.context 是 Activity 上下文，会错误绑定 Activity 生命周期，造成内存泄漏
+ *  (2) Application 上下文、ContextThemeWrapper 强转会抛异常
+ *
+ * 返回 null 常见场景：
+ * 1) View 还未 attach到窗口
+ * 2) View 已 attach，但 View 树还未完成 LifecycleOwner 绑定（如 onCreateView 早期）
+ * 3) View 属于 Dialog/Toast，默认没有 setViewTreeLifecycleOwner
+ * 4) ViewStub 未 inflate，视图不存在
+ * 注意：find 返回非 null 一定代表 View 已 attach；但 attach 不等于一定能找到 LifecycleOwner
  */
 fun View?.getLifecycleOwner(): LifecycleOwner? {
     return this?.findViewTreeLifecycleOwner()
@@ -506,23 +523,107 @@ fun View?.getScreenLocation(): IntArray {
 }
 
 /**
- * 开启软键盘
- * 某些页面底部需要有留言版
+ * 唤起 IME，要求 View 预先已有焦点 [原 showSoftKeyboard]
+ * 仅执行 showSoftInput，不会自动申请焦点；view 未获取焦点时大概率无效
+ * 注意：
+ * 1) 第二个参数 0 对应旧 SHOW_IMPLICIT，新版标记废弃，作为兼容兜底保留
+ * 2) view 必须已经 attached 到窗口，否则可能不生效
+ * 3) 想要稳定弹出：调用前先 requestFocus，必要时套 post
+ * @param flags
+ *  (1) InputMethodManager.SHOW_IMPLICIT
+ *      隐式唤起：不是用户明确点击输入框触发，是程序自动唤起。
+ *      系统会降低优先级，部分场景可能不弹出；会影响后续 hide 时 HIDE_IMPLICIT_ONLY 的判断
+ *  (2) InputMethodManager.SHOW_FORCED
+ *      强制唤起：提高优先级，强制弹出输入法；
+ *      后续用 HIDE_NOT_ALWAYS 隐藏时，这种方式弹出来的键盘会被保留、不收
  */
-fun View?.openDecor() {
+fun View?.showSoftInput(flags: Int = 0) {
     if (this == null) return
-    focus()
-    val inputMethodManager = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
-    inputMethodManager?.toggleSoftInput(0, InputMethodManager.HIDE_NOT_ALWAYS)
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.showSoftInput(this, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
 }
 
 /**
- * 关闭软键盘
+ * 新版兼容唤起 IME：WindowInsetsControllerCompat
+ * 优先 IME insets 方式；view 未 attach / 拿不到 window 时降级旧 IMM
+ * 注意：仍建议提前 requestFocus；Dialog 需要等 window 就绪
  */
-fun View?.closeDecor() {
+fun View?.showSoftInputCompat(window: Window) {
+    this ?: return
+    if (isAttachedToWindow) {
+        val controller = WindowCompat.getInsetsController(window, this)
+        controller.show(WindowInsetsCompat.Type.ime())
+    } else {
+        showSoftInput()
+    }
+}
+
+/**
+ * 依靠 View windowToken 收起 IME [原 closeDecor]
+ * 注意：
+ * 1) 依赖 view 已经 attach 到窗口，windowToken 有效；已脱离窗口时无效
+ * 2) 内部获取系统服务使用 View 自身 context
+ * 3) Android B（API 36）及以上：HIDE_IMPLICIT_ONLY / HIDE_NOT_ALWAYS 不再生效，统一按 0 处理
+ * @param flags
+ *  (1) InputMethodManager.HIDE_IMPLICIT_ONLY（值 0x0001）
+ *   只在输入法是隐式唤起（非用户主动点输入框调出）的时候才收键盘。
+ *   如果是用户主动点击输入框弹出来的，带这个 flag 调用 hideSoftInputFromWindow 不会收起
+ *  (2) InputMethodManager.HIDE_NOT_ALWAYS（值 0x0002）
+ *   正常情况下可以收起键盘；但如果这个输入法当初是用 SHOW_FORCED 强制唤起的，那就不收
+ *   不是区分 “用户点的”，官方原文：除非当初是以 SHOW_FORCED 方式显示，否则隐藏
+ */
+fun View?.hideSoftInputFromWindow(flags: Int = 0) {
     if (this == null) return
-    val inputMethodManager = context?.getSystemService(AppCompatActivity.INPUT_METHOD_SERVICE) as? InputMethodManager
-    inputMethodManager?.hideSoftInputFromWindow(windowToken, 0)
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.hideSoftInputFromWindow(windowToken, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
+}
+
+/**
+ * 新版兼容收起软键盘：WindowInsetsControllerCompat
+ */
+fun View?.hideSoftInputCompat(window: Window) {
+    this ?: return
+    if (isAttachedToWindow) {
+        val controller = WindowCompat.getInsetsController(window, this)
+        controller.hide(WindowInsetsCompat.Type.ime())
+    } else {
+        hideSoftInputFromWindow()
+    }
+}
+
+/**
+ * 封装原生 InputMethodManager.toggleSoftInput
+ * 注意：
+ * 1) 依赖 IMM 内部维护的状态机，存在状态不同步风险，不保证结果符合预期
+ * 2) showFlags：系统判定弹出时使用标记；hideFlags：系统判定收起时使用标记
+ * 3) Android B（API 36）及以上，flag 不再生效，统一传 0
+ * 4) 新业务优先使用 toggleSoftInputCompat
+ */
+fun View?.toggleSoftInput(showFlags: Int = 0, hideFlags: Int = 0) {
+    this ?: return
+    val relShowFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else showFlags
+    val relHideFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else hideFlags
+    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+    imm?.toggleSoftInput(relShowFlags, relHideFlags)
+}
+
+/**
+ * 可控版切换软键盘：自己判断 IME 可见性，单向调用 show / hide
+ * 替代原生 toggleSoftInput，消除原生状态不确定的坑
+ * 注意：
+ * 1) 依赖 View 已经 attached、rootWindowInsets 可用；未就绪时会默认尝试弹出
+ * 2) 拿到的是布局完成后的状态，无法识别动画进行中的中间状态
+ * 3) 想要稳定弹出，调用前最好保证 View 已经拿到焦点
+ */
+fun View?.toggleSoftInputCompat(window: Window) {
+    this ?: return
+    val insets = ViewCompat.getRootWindowInsets(this)
+    val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    if (imeVisible) {
+        hideSoftInputCompat(window)
+    } else {
+        showSoftInputCompat(window)
+    }
 }
 
 /**
@@ -531,7 +632,7 @@ fun View?.closeDecor() {
 @SuppressLint("MissingPermission")
 fun View?.vibrate(milliseconds: Long) {
     if (this == null) return
-    val vibrator = (context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)
+    val vibrator = context?.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         vibrator?.vibrate(milliseconds)
     } else {
@@ -542,7 +643,7 @@ fun View?.vibrate(milliseconds: Long) {
 /**
  * 透明度
  * @param fromAlpha 0f-1f
- * @param to 0f-1f
+ * @param toAlpha 0f-1f
  */
 fun View?.alpha(fromAlpha: Float, toAlpha: Float, timeMS: Long, block: () -> Unit = {}) {
     if (this == null) return
@@ -565,7 +666,7 @@ fun View?.alpha(fromAlpha: Float, toAlpha: Float, timeMS: Long, block: () -> Uni
 }
 
 /**
- * 动画隐藏View (动画完成后透明度回滚显示)
+ * 动画隐藏 (动画完成后透明度回滚显示)
  */
 fun View?.fade(timeMS: Long = 500L, cancelAnim: Boolean = true, block: () -> Unit = {}) {
     if (this == null) return
@@ -597,7 +698,7 @@ fun View?.fade(timeMS: Long = 500L, cancelAnim: Boolean = true, block: () -> Uni
 }
 
 /**
- * 动画显示view
+ * 动画显示
  */
 fun View?.appear(timeMS: Long = 500L, cancelAnim: Boolean = true, block: () -> Unit = {}) {
     if (this == null) return
@@ -641,6 +742,8 @@ fun View?.rotate(timeMS: Long = 500L, cancelAnim: Boolean = true, block: () -> U
     anim.playTogether(ObjectAnimator.ofFloat(this, "rotation", 0f, 360f))
     anim.duration = timeMS
     anim.doOnEnd {
+        // 重置为真实初始值，保持与 alpha 系列一致的状态干净原则
+        this@rotate.rotation = 0f
         block.invoke()
     }
     anim.start()
@@ -700,83 +803,124 @@ fun View?.move(xFrom: Float, xTo: Float, yFrom: Float, yTo: Float, timeMS: Long,
 }
 
 /**
- * 平移动画
- * 参数：0f, ScreenUtils.getScreenW(context).toFloat()
- * .doOnEnd->动画结束后
+ * View 动画属性常量，避免魔法字符串
  */
-fun View?.translationX(vararg values: Float): ObjectAnimator? {
+object ViewAnimProps {
+    //  平移 - 沿 X 轴水平移动（不影响布局位置，仅改变视觉渲染位置）
+    const val TRANSLATION_X = "translationX"
+    // 平移 - 沿 Y 轴垂直移动（不影响布局位置，仅改变视觉渲染位置）
+    const val TRANSLATION_Y = "translationY"
+    // 透明度 - 0f(完全透明) ~ 1f(完全不透明)
+    const val ALPHA = "alpha"
+    // 缩放 - 沿 X 轴水平缩放，1f 为原始大小
+    const val SCALE_X = "scaleX"
+    // 缩放 - 沿 Y 轴垂直缩放，1f 为原始大小
+    const val SCALE_Y = "scaleY"
+    // 旋转 - 绕 Z 轴在屏幕平面内旋转（2D 旋转），单位为度
+    const val ROTATION = "rotation"
+    // 旋转 - 绕 X 轴旋转（3D 翻转效果，类似卡片上下翻面），单位为度
+    const val ROTATION_X = "rotationX"
+    // 旋转 - 绕 Y 轴旋转（3D 翻转效果，类似卡片左右翻面），单位为度
+    const val ROTATION_Y = "rotationY"
+    // 绝对定位 - View 左边缘相对于父容器的 X 坐标（= left + translationX）
+    const val X = "x"
+    // 绝对定位 - View 上边缘相对于父容器的 Y 坐标（= top + translationY）
+    const val Y = "y"
+}
+
+/**
+ * 统一的 ObjectAnimator 创建入口
+ * 1) 自动处理 null safety
+ * 2) 属性名通过 ViewAnimProps 约束，IDE 可补全
+ */
+fun View?.animOfFloat(property: String, vararg values: Float): ObjectAnimator? {
     this ?: return null
-    return ObjectAnimator.ofFloat(this, "translationX", *values)
-}
-
-/**
- * 取消View的动画
- */
-fun View?.cancelAnim() {
-    this ?: return
-    animation?.setAnimationListener(null)
-    animation?.cancel()
-    animate()?.setUpdateListener(null)
-    animate()?.setListener(null)
-    animate()?.cancel()
+    return ObjectAnimator.ofFloat(this, property, *values)
 }
 
 /**
  * 动画循环
  */
-fun View?.loopAnimation(anim: Animation) {
+fun View?.loopAnim(@AnimRes animRes: Int) {
     this ?: return
-    try {
-        clearAnimation()
-        anim.apply {
-            repeatMode = Animation.RESTART
-            repeatCount = Animation.INFINITE
-        }
-        startAnimation(anim)
-        animation.doOnEnd {
-            startAnimation(anim)
-        }
-    } catch (e: Exception) {
-        e.logE
+    val anim = AnimationUtils.loadAnimation(context, animRes)
+    loopAnim(anim)
+}
+
+fun View?.loopAnim(anim: Animation) {
+    this ?: return
+    cancelAnim()
+    anim.apply {
+        repeatMode = Animation.RESTART
+        repeatCount = Animation.INFINITE
     }
-}
-
-fun View?.loopAnimation(@AnimRes animRes: Int) {
-    this ?: return
-    val anim = AnimationUtils.loadAnimation(context, animRes)
-    loopAnimation(anim)
-}
-
-/**
- * 动画循环
- */
-fun View?.startAnimation(@AnimRes animRes: Int) {
-    this ?: return
-    val anim = AnimationUtils.loadAnimation(context, animRes)
-    // 停止动画并重置 View 位置(会完全移除 View 上的动画引用，避免动画在 View 被销毁后仍持有引用,onDestroy也推荐使用)
-    clearAnimation()
     startAnimation(anim)
 }
 
 /**
- * 动画停止
+ * 启动 XML 定义的动画
+ * 1) 自动清理旧动画并触发其业务收尾
+ * 2) 避免直接 startAnimation 导致的引用叠加
  */
-fun View?.cancelAnimation() {
+fun View?.startAnim(@AnimRes animRes: Int) {
     this ?: return
-    try {
-        // 仅移除监听器，动画继续
-        animation?.setAnimationListener(null)
-        // 停止动画，View 保持当前状态(虽然停止了动画，但 View 仍保留着对动画对象的引用)
-        animation?.cancel()
-    } catch (e: Exception) {
-        e.logE
+    val anim = AnimationUtils.loadAnimation(context, animRes)
+    startAnim(anim)
+}
+
+fun View?.startAnim(anim: Animation) {
+    this ?: return
+    cancelAnim()
+    startAnimation(anim)
+}
+
+/**
+ * 取消 View 的动画
+ */
+fun View?.cancelAnim() {
+    this ?: return
+    // 先停止播放，阻止后续帧计算
+    animation?.cancel()
+    // 再解绑，清理引用
+    animation?.setAnimationListener(null)
+    // 移除 View 对 Animation 的强引用
+    clearAnimation()
+    // ViewPropertyAnimator 清理
+    animate()?.apply {
+        cancel()
+        setUpdateListener(null)
+        setListener(null)
     }
 }
 
 /**
- * 开启硬件加速
+ * 开启硬件加速 (用显存换帧率，只有当“不换显存就会掉帧”时才值得开)
+ * 1) 空 Paint 在渲染结果上与 null 一致，但在性能开销上不等价
+ * 2) 硬件层的 Paint 仅支持以下三类属性，传其他任何属性都会被静默忽略或导致回退软件渲染：
+ * ColorFilter	   整体调色、暗黑模式适配、灰度化	 Shader（BitmapShader/GradientShader等）
+ * MaskFilter	   边缘模糊、浮雕效果	         PathEffect（DashPathEffect等）
+ * Xfermode	       混合模式裁剪、圆角遮罩         StrokeCap / StrokeJoin / Style
+ * Alpha (0-255)   整层透明度	                 TextSize / Typeface / FontFeatureSettings
+ *
+ * // 场景1：View 整体灰度化（如未选中状态）
+ * val grayPaint = Paint().apply {
+ *     colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+ * }
+ * view.byHardwareAccelerate(grayPaint)
+ *
+ * // 场景2：View 整体暗化（如弹窗背景蒙层）
+ * val dimPaint = Paint().apply {
+ *     colorFilter = LightingColorFilter(0x888888, 0x000000)
+ * }
+ * view.byHardwareAccelerate(dimPaint)
+ *
+ * // 场景3：混合模式裁剪（如异形遮罩）
+ * val maskPaint = Paint().apply {
+ *     xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+ * }
+ * view.byHardwareAccelerate(maskPaint)
  */
-fun View?.byHardwareAccelerate(paint: Paint? = Paint()) {
+fun View?.byHardwareAccelerate(paint: Paint? = null) {
     if (this == null) return
     setLayerType(View.LAYER_TYPE_HARDWARE, paint)
 }
@@ -786,7 +930,7 @@ fun View?.byHardwareAccelerate(paint: Paint? = Paint()) {
  */
 fun View?.stopHardwareAccelerate() {
     if (this == null) return
-    setLayerType(View.LAYER_TYPE_SOFTWARE, Paint())
+    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
 }
 
 /**
@@ -862,9 +1006,9 @@ fun View?.longClickListener(): View.OnLongClickListener? {
 }
 
 /**
- * 当一个容器内的view在被滑动时，如果执行取消刷新的操作，并不会执行，故而先传递一个取消的事件（模拟手指离开屏幕）
- * header的onDragListener中关闭refresh的刷新前，先调用取消的action，告知系统手势离开屏幕，然后再关闭
- * ->(refresh.parent as? ViewGroup)?.dispatchTouchEvent....
+ * 模拟手指离开，下发 ACTION_CANCEL 手势事件 (用于中断正在进行的触摸、拖拽、滚动手势，清除手势状态残留)
+ * 适用场景：header下拉拖拽、列表滑动时，直接给当前正在接收触摸的目标 View 调用
+ * 注意：事件不会自动向下分发，必须发给真正消费 touch 的 View，不要传给父容器
  */
 fun ViewGroup?.actionCancel() {
     if (this == null) return
@@ -884,45 +1028,67 @@ fun ViewGroup?.actionCancel() {
 }
 
 /**
- * 遍历父布局的child，批量隐藏或显示
+ * 遍历父布局的 child，批量隐藏或显示
  */
 fun ViewGroup?.foreachChild(loop: (View) -> Unit) {
     if (this == null) return
-    for (i in 0 until this.childCount) {
-        loop(this.getChildAt(i))
+    for (i in 0 until childCount) {
+        loop(getChildAt(i))
     }
 }
 
 /**
- * 获取resources中的color
+ * 不存在才添加，避免同一个 View 重复 add 抛异常
+ */
+fun ViewGroup?.addChildIfNotExist(child: View?) {
+    if (this == null) return
+    child ?: return
+    if (child.parent == null) {
+        addView(child)
+    }
+}
+
+/**
+ * 安全移除子 View，仅当 child 不为空、且当前 ViewGroup 就是它的父容器时才移除
+ */
+fun ViewGroup?.removeChildIfExist(child: View?) {
+    if (this == null) return
+    child ?: return
+    if (child.parent === this) {
+        removeView(child)
+    }
+}
+
+/**
+ * 获取 resources 中的 color
  */
 fun ViewGroup.color(@ColorRes res: Int): Int {
     return context.color(res)
 }
 
 /**
- * 获取resources中的drawable
+ * 获取 resources 中的 drawable
  */
-fun ViewGroup.drawable(@DrawableRes res: Int): Drawable? {
-    return context.drawable(res)
+fun ViewGroup.drawable(@DrawableRes res: Int, isMutate: Boolean = true): Drawable? {
+    return context.drawable(res, isMutate)
 }
 
 /**
- * 获取Resources中的font
+ * 获取 Resources 中的 font
  */
 fun ViewGroup.font(@FontRes res: Int): Typeface? {
     return context.font(res)
 }
 
 /**
- * 获取Resources中的Dimes
+ * 获取 Resources 中的 Dimes
  */
 fun ViewGroup.dimen(@DimenRes res: Int): Float {
     return context.dimen(res)
 }
 
 /**
- * 获取Resources中的String
+ * 获取 Resources 中的 String
  */
 fun ViewGroup.string(@StringRes res: Int, vararg param: Int): String {
     return context.string(res, *param)
@@ -937,23 +1103,23 @@ fun ViewGroup.string(@StringRes res: Int): String {
 }
 
 /**
- * 传入上下文获取绘制的item
- * 如果是context调用inflate，因为并未插入父布局，所以layoutParams是获取不到的，会造成宽高绘制不正常
- * 故而使用父布局的inflate可以确保获取到准确的layoutParams
+ * 传入上下文获取绘制的 item
+ * 如果是 context 调用 inflate，因为并未插入父布局，所以 layoutParams 是获取不到的，会造成宽高绘制不正常
+ * 故而使用父布局的 inflate 可以确保获取到准确的 layoutParams
  *  fun addToParent(parent: ViewGroup) {
- *  val view = getView()
- *  parent.addView(view)
- *  view.size(MATCH_PARENT, WRAP_CONTENT)
+ *    val view = getView()
+ *    parent.addView(view)
+ *    view.size(MATCH_PARENT, WRAP_CONTENT)
  *  }
  */
-fun ViewGroup.inflate(@LayoutRes res: Int, attachToRoot: Boolean): View {
+fun ViewGroup.inflate(@LayoutRes res: Int, attachToRoot: Boolean = false): View {
     return context.inflate(res, this, attachToRoot)
 }
 
 /**
- * 防止多次点击, 至少要500毫秒的间隔
+ * 防止多次点击, 至少要 500 毫秒的间隔
  */
-abstract class OnMultiClickListener(private val timeMS: Long = 500L, var click: (v: View) -> Unit = {}) : View.OnClickListener {
+abstract class OnMultiClickListener(private val timeMS: Long = 500L, val click: (v: View) -> Unit = {}) : View.OnClickListener {
     private var lastClickTime: Long = 0L
 
     open fun onMultiClick(v: View) {
@@ -980,16 +1146,16 @@ fun ImageView?.tint(@ColorRes res: Int) {
 }
 
 /**
- * 如果一个图片是在 LayerDrawable 内部的,通过代码设置该图片大小为xml内的设定大小,并返回该图片上下左右边距
+ * 如果一个图片是在 LayerDrawable 内部的,通过代码设置该图片大小为 xml 内的设定大小,并返回该图片上下左右边距
  */
 fun ImageView?.adjustLayerDrawable(@DrawableRes res: Int, targetItemIndex: Int) {
     this ?: return
-    val layerDrawable = ResourcesCompat.getDrawable(context.resources, res, context.theme) as? LayerDrawable ?: return
+    val layerDrawable = context.getTypedDrawable<LayerDrawable>(res) ?: return
     val bitmapDrawable = layerDrawable.getDrawable(targetItemIndex) as? BitmapDrawable
     // 提取目标图层的原始尺寸
-    val width = bitmapDrawable?.intrinsicWidth.orZero
-    val height = bitmapDrawable?.intrinsicHeight.orZero
-    size(width, height)
+    val xmlWidthPx = bitmapDrawable?.intrinsicWidth.orZero
+    val xmlHeightPx = bitmapDrawable?.intrinsicHeight.orZero
+    size(xmlWidthPx, xmlHeightPx)
     // 提取目标图层的 inset 作为外边距
     val marginStart = layerDrawable.getLayerInsetStart(targetItemIndex)
     val marginTop = layerDrawable.getLayerInsetTop(targetItemIndex)
@@ -999,31 +1165,44 @@ fun ImageView?.adjustLayerDrawable(@DrawableRes res: Int, targetItemIndex: Int) 
 }
 
 /**
- * 图片src资源
- * setImageResource()里面是int类型 无法使用setImageResource来清空图片,不过Bitmap可以设置为nul从而达到设置为空的效果
- * 设置setImageDrawable(null)
+ * 图片 src 资源
+ * setImageResource() 里面是 int 类型 无法使用 setImageResource 来清空图片,不过 Bitmap 可以设置为 null 从而达到设置为空的效果 -> 设置 setImageDrawable(null)
  */
 fun ImageView?.setDrawable(drawable: Drawable?) {
     this ?: return
     setImageDrawable(drawable)
 }
 
+/**
+ * 1) 调用 setImageResource(0) 会导致 ImageView 显示一个默认的占位符图片，而不是显示任何有效的图像资源‌
+ * 2) 调用 setImageResource(-1) 会闪退报错
+ * 3) 清空 ImageView 资源统一调用 setDrawable(null)
+ */
+@SuppressLint("ResourceType")
 fun ImageView?.setResource(@DrawableRes resId: Int) {
     this ?: return
-    /**
-     * 调用setImageResource(0)会导致ImageView显示一个默认的占位符图片，而不是显示任何有效的图像资源‌
-     * -1则会闪退报错
-     */
+    // 负数直接拦截，避免Resources NotFound崩溃
+    if (resId < 0) return
     setImageResource(resId)
 }
 
 /**
- * 设置按钮显影图片
+ * 清除背景
  */
-fun ImageView?.setResource(triple: Triple<Boolean, Int, Int>) {
+fun ImageView?.clearImage() {
     this ?: return
-    val (isDisplay, showRes, hideRes) = triple
-    setImageResource(if (!isDisplay) hideRes else showRes)
+    setImageDrawable(null)
+}
+
+/**
+ * 根据密码是否可见，切换对应的图标资源
+ * @param isVisible 密码当前是否可见
+ * @param visibleRes 密码可见时的图标（如：睁眼）
+ * @param hiddenRes 密码不可见时的图标（如：闭眼）
+ */
+fun ImageView?.updatePasswordIcon(isVisible: Boolean, @DrawableRes visibleRes: Int, @DrawableRes hiddenRes: Int) {
+    this ?: return
+    setImageResource(if (isVisible) visibleRes else hiddenRes)
 }
 
 /**
@@ -1033,7 +1212,7 @@ fun ImageView?.setResource(triple: Triple<Boolean, Int, Int>) {
 private val subscriptionMap by lazy { WeakHashMap<ImageView, AtomicBoolean>() }
 
 /**
- * 设置一个新的bitmap
+ * 设置一个新的 Bitmap
  */
 fun ImageView?.setBitmap(observer: LifecycleOwner?, bit: Bitmap?) {
     if (this == null || bit == null) return
@@ -1071,7 +1250,7 @@ fun ImageView?.setBitmap(observer: LifecycleOwner?, bit: Bitmap?) {
 }
 
 /**
- * imageview回收
+ * ImageView 回收
  */
 fun ImageView?.safeRecycle() {
     this ?: return
@@ -1085,7 +1264,7 @@ fun ImageView?.safeRecycle() {
 }
 
 /**
- * 可折叠list初始化
+ * 可折叠 list 初始化
  */
 fun ExpandableListView?.init(adapter: BaseExpandableListAdapter) {
     this ?: return
@@ -1098,7 +1277,7 @@ fun ExpandableListView?.init(adapter: BaseExpandableListAdapter) {
 }
 
 /**
- * 无阴影的CardView
+ * 无阴影的 CardView
  */
 fun CardView?.init(cornerRadius: Float = 0f) {
     this ?: return
@@ -1231,7 +1410,7 @@ fun AppBarLayout?.setOnStateChangedListener(owner: LifecycleOwner? = getLifecycl
 }
 
 /**
- * AppBarLayout是否显示折叠的监听,捕获其状态(系统并未提供)
+ * AppBarLayout 是否显示折叠的监听,捕获其状态(系统并未提供)
  */
 abstract class AppBarLayoutStateChangeListener : AppBarLayout.OnOffsetChangedListener {
     // 默认状态 -> 展开
@@ -1381,7 +1560,7 @@ fun ConstraintSet.centerVertically(viewId: Int, targetId: Int = ConstraintSet.PA
 // 封装检查 viewId 和 targetId 是否有效的函数
 private fun isValidIds(viewId: Int, targetId: Int, methodName: String): Boolean {
     if (viewId == ConstraintSet.UNSET || targetId == ConstraintSet.UNSET) {
-        "Invalid view ID provided for $methodName. viewId: $viewId, targetId: $targetId".logWTF
+        "Invalid view ID provided for $methodName. viewId: $viewId, targetId: $targetId".logA()
         return false
     }
     return true

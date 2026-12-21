@@ -11,8 +11,10 @@ import android.transition.Slide
 import android.transition.Visibility
 import android.view.Gravity
 import android.view.Gravity.BOTTOM
+import android.view.Gravity.END
 import android.view.Gravity.LEFT
 import android.view.Gravity.RIGHT
+import android.view.Gravity.START
 import android.view.Gravity.TOP
 import android.view.LayoutInflater
 import android.view.View
@@ -37,12 +39,12 @@ import com.example.common.base.bridge.BaseImpl
 import com.example.common.utils.ScreenUtil.screenHeight
 import com.example.common.utils.function.pt
 import com.example.framework.utils.function.doOnDestroy
-import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.doOnceAfterLayout
 import com.example.framework.utils.function.view.layoutGravity
 import com.example.framework.utils.function.view.size
+import com.example.framework.utils.logE
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -50,37 +52,38 @@ import java.lang.reflect.ParameterizedType
 
 /**
  * Created by WangYanBin on 2020/7/13.
- * 所有弹框的基类 (用于实现上下左右弹出的效果，如有特殊动画需求，重写setAnimation方法/默认底部弹出样式配置需要页面重写监听setOnWindowInsetsChanged,每次改变时候调用setNavigationBar,且不支持电池颜色修改)
- * 1) 由于PopupWindow设置了isClippingEnabled=false,故而会撑满整个手机屏幕变成全屏
- * 2) 可使用BaseBottomSheetDialogFragment替代底部弹出样式,不用重写setOnWindowInsetsChanged
- * 3) 左右弹出类似于原生DrawerLayout控件,做了于系统一致的底部导航栏高亮效果
+ * 所有弹框的基类 (用于实现上下左右弹出的效果，如有特殊动画需求重写 setAnimation 方法/默认底部弹出样式配置需要页面重写监听 setOnWindowInsetsChanged,每次改变时候调用 setNavigationBar 且不支持电池颜色修改)
+ * 1) 由于 PopupWindow 设置了 isClippingEnabled=false 故而会撑满整个手机屏幕变成全屏
+ * 2) 可使用 BaseBottomSheetDialogFragment 替代底部弹出样式,不用重写 setOnWindowInsetsChanged
+ * 3) 左右弹出类似于原生 DrawerLayout 控件,做了于系统一致的底部导航栏高亮效果
  * <androidx.drawerlayout.widget.DrawerLayout
- *         android:id="@+id/drawer"
- *         android:layout_width="match_parent"
- *         android:layout_height="match_parent">
+ *     android:id="@+id/drawer"
+ *     android:layout_width="match_parent"
+ *     android:layout_height="match_parent">
  *
- *         <FrameLayout
- *             android:layout_width="match_parent"
- *             android:layout_height="match_parent">
- *              .....
- *         </FrameLayout>
+ *    <FrameLayout
+ *        android:layout_width="match_parent"
+ *        android:layout_height="match_parent">
+ *        .....
+ *    </FrameLayout>
  *
- *         <include
- *             android:id="@+id/view_drawer"
- *             layout="@layout/view_deal_drawer"
- *             android:layout_width="340pt"
- *             android:layout_height="match_parent"
- *             android:layout_gravity="end" />
+ *    <include
+ *       android:id="@+id/view_drawer"
+ *       layout="@layout/view_deal_drawer"
+ *       android:layout_width="340pt"
+ *       android:layout_height="match_parent"
+ *       android:layout_gravity="end" />
  *
- *     </androidx.drawerlayout.widget.DrawerLayout>
+ * </androidx.drawerlayout.widget.DrawerLayout>
  */
 @Suppress("LeakingThis", "UNCHECKED_CAST")
-abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: FragmentActivity, private val popupWidth: Int = MATCH_PARENT, private val popupHeight: Int = WRAP_CONTENT, private var popupAnimStyle: PopupAnimType = NONE, private val popupSlide: Int = BOTTOM, private val hasLight: Boolean = true) : PopupWindow(), BaseImpl {
+abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: FragmentActivity, private val popupWidth: Int = MATCH_PARENT, private val popupHeight: Int = WRAP_CONTENT, private var popupAnimStyle: PopupAnimType = NONE, private val popupSlide: Int = BOTTOM, private val hasLight: Boolean = true, @ColorRes private val navigationBarColor: Int = R.color.appNavigationBar) : PopupWindow(), BaseImpl {
     private var showJob: Job? = null
+    private var lifecycleListener: OnPopupLifecycleListener? = null
     private val window get() = activity.window
     private val layoutParams by lazy { window.attributes }
     private val isTranslate get() = popupAnimStyle == TRANSLATE
-    // 项目框架采用enableEdgeToEdge,属于全屏展示,如果是底部弹出的弹框,给页面适配底部导航栏
+    // 项目框架采用 enableEdgeToEdge 属于全屏展示,如果是底部弹出的弹框则给页面适配底部导航栏
     private val navigationBarView by lazy {
         View(context).apply {
             size(MATCH_PARENT, WRAP_CONTENT)
@@ -119,9 +122,9 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
 
     // <editor-fold defaultstate="collapsed" desc="基类方法">
     override fun initView(savedInstanceState: Bundle?) {
-        // 强制规定传入的动画如果是方向类型的,参数必须在规定范围内
+        // 强制规定传入的动画模式如果是方向类型的,参数必须在规定范围内
         if (isTranslate) {
-            val slideList = listOf(TOP, BOTTOM, LEFT, RIGHT)
+            val slideList = listOf(TOP, BOTTOM, LEFT, RIGHT, START, END)
             if (!slideList.contains(popupSlide)) {
                 popupAnimStyle = NONE
             }
@@ -135,11 +138,15 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
                 mBinding = method?.invoke(null, window.layoutInflater) as? VDB
                 mBinding?.lifecycleOwner = lifecycleOwner
                 if (isTranslate && popupSlide != TOP) {
-                    parentView.addView(mBinding?.root)
-                    parentView.addView(navigationBarView)
-                    setContentView(parentView)
+                    mBinding?.root?.let { contentView ->
+                        parentView.addView(contentView)
+                        parentView.addView(navigationBarView)
+                        setContentView(parentView)
+                    }
                 } else {
-                    mBinding?.root?.let { setContentView(it) }
+                    mBinding?.root?.let {
+                        setContentView(it)
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -155,29 +162,25 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
         softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         // 如果是方向类型此时非左右弹出的情况下,需要即刻加载一下底层导航栏.避免动画遮罩
         if (isTranslate && popupSlide != TOP) {
-            if (popupSlide == BOTTOM) setNavigationBarColor()
+            if (popupSlide == BOTTOM) {
+                setNavigationBarBackground(navigationBarColor)
+            }
             ViewCompat.getRootWindowInsets(window.decorView)?.let {
                 setNavigationBar(it)
             }
         }
         // 绑定宿主生命周期
         lifecycleOwner.doOnDestroy {
-            mBinding?.unbind()
-            mBinding = null
+            onHostActivityDestroy()
         }
     }
 
     override fun initEvent() {
         setAnimation()
         setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
-        setOnDismissListener {
-            if (hasLight) {
-                layoutParams?.alpha = 1f
-                window.attributes = layoutParams
-            }
-            if (isTranslate && popupSlide != TOP && popupSlide != BOTTOM) {
-                setNavigationBarColor(R.color.bgTransparent)
-            }
+        super.setOnDismissListener {
+            restoreHostState()
+            lifecycleListener?.onPopupDismiss()
         }
     }
 
@@ -186,24 +189,24 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
      */
     private fun setAnimation() {
 //        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val (enter, exit) = when (popupAnimStyle) {
-                ALPHA -> Pair(
-                    Fade().apply { duration = ANIM_DURATION; mode = Visibility.MODE_IN },
-                    Fade().apply { duration = ANIM_DURATION; mode = Visibility.MODE_OUT }
-                )
-                TRANSLATE -> Pair(
-                    Slide().apply { duration = ANIM_DURATION; mode = Visibility.MODE_IN; slideEdge = popupSlide },
-                    Slide().apply { duration = ANIM_DURATION; mode = Visibility.MODE_OUT; slideEdge = popupSlide }
-                )
-                NONE -> null to null
-            }
-            enterTransition = enter
-            exitTransition = exit
-            // 确保在 API >= M 时也设置 animationStyle
-            animationStyle = when (popupAnimStyle) {
-                NONE -> -1
-                else -> 0 // 使用 0 表示使用系统默认或不应用旧版动画
-            }
+        val (enter, exit) = when (popupAnimStyle) {
+            ALPHA -> Pair(
+                Fade().apply { duration = ANIM_DURATION; mode = Visibility.MODE_IN },
+                Fade().apply { duration = ANIM_DURATION; mode = Visibility.MODE_OUT }
+            )
+            TRANSLATE -> Pair(
+                Slide().apply { duration = ANIM_DURATION; mode = Visibility.MODE_IN; slideEdge = popupSlide },
+                Slide().apply { duration = ANIM_DURATION; mode = Visibility.MODE_OUT; slideEdge = popupSlide }
+            )
+            NONE -> null to null
+        }
+        enterTransition = enter
+        exitTransition = exit
+        // 确保在 API >= M 时也设置 animationStyle
+        animationStyle = when (popupAnimStyle) {
+            NONE -> -1
+            else -> 0 // 使用 0 表示使用系统默认或不应用旧版动画
+        }
 //        } else {
 //            animationStyle = when (popupAnimStyle) {
 //                ALPHA -> R.style.PopupAlphaAnimStyle
@@ -213,110 +216,113 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
 //        }
     }
 
+    private fun restoreHostState() {
+        if (hasLight) {
+            layoutParams?.alpha = 1f
+            window.attributes = layoutParams
+        }
+        if (isTranslate && popupSlide != TOP && popupSlide != BOTTOM) {
+            setNavigationBarBackground(R.color.bgTransparent)
+        }
+    }
+
     override fun initData() {
     }
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="重写方法">
     /**
-     * 基于锚点 View 显示 (强依赖 View 的上下文)
+     * 基于锚点 View 显示，强依赖 View 的上下文
      */
     override fun showAsDropDown(anchor: View?) {
-        showPopup({ super.showAsDropDown(anchor) }, ::checkShowAsDropDownConditions)
+        showPopup({ super.showAsDropDown(anchor) }, ::checkPopupShowConditions)
     }
 
     override fun showAsDropDown(anchor: View?, xoff: Int, yoff: Int) {
-        showPopup({ super.showAsDropDown(anchor, xoff, yoff) }, ::checkShowAsDropDownConditions)
+        showPopup({ super.showAsDropDown(anchor, xoff, yoff) }, ::checkPopupShowConditions)
     }
 
     override fun showAsDropDown(anchor: View?, xoff: Int, yoff: Int, gravity: Int) {
-        showPopup({ super.showAsDropDown(anchor, xoff, yoff, gravity) }, ::checkShowAsDropDownConditions)
+        showPopup({ super.showAsDropDown(anchor, xoff, yoff, gravity) }, ::checkPopupShowConditions)
     }
 
     /**
      * 基于父容器 + 坐标显示 (不直接依赖某个锚点 View)
      */
     override fun showAtLocation(parent: View?, gravity: Int, x: Int, y: Int) {
-        showPopup({ super.showAtLocation(parent, gravity, x, y) }, ::checkShowAtLocationConditions)
-    }
-
-//    private fun checkShowAsDropDownConditions() = Looper.myLooper() != null &&
-//            Looper.myLooper() == Looper.getMainLooper() &&
-//            rootView?.context != null &&
-//            (rootView?.context as? Activity)?.isFinishing == false &&
-//            (rootView?.context as? Activity)?.isDestroyed == false
-//
-//    private fun checkShowAtLocationConditions() = Looper.myLooper() != null &&
-//            Looper.myLooper() == Looper.getMainLooper() &&
-//            (context as? Activity)?.isFinishing == false &&
-//            (context as? Activity)?.isDestroyed == false
-
-    private fun checkShowAsDropDownConditions(): Boolean {
-        return checkPopupShowConditions(rootView?.context)
-    }
-
-    private fun checkShowAtLocationConditions(): Boolean {
-        return checkPopupShowConditions()
+        showPopup({ super.showAtLocation(parent, gravity, x, y) }, ::checkPopupShowConditions)
     }
 
     /**
-     * 通用的弹窗显示前置校验方法
-     * @param targetContext 可选的上下文（优先用传入的，没有则用成员变量context）
-     * @return 是否满足显示条件
+     * 通用弹窗显示执行校验
      */
-    private fun checkPopupShowConditions(targetContext: Context? = null): Boolean {
-        // 校验是否在主线程（PopupWindow必须在主线程操作）
-        val mainLooper = Looper.getMainLooper()
-        if (Looper.myLooper() != mainLooper) {
-            return false
-        }
-        // 确定要校验的Context（优先用传入的，兜底用成员变量）
-        val checkContext = targetContext ?: context
-        // 校验Context是Activity且状态正常
-        val activity = checkContext as? Activity
-        return activity?.let {
-            !it.isFinishing && !it.isDestroyed
-        } ?: false
-    }
-
-    private fun showPopup(showFunction: () -> Unit, checkCondition: () -> Boolean) {
+    private inline fun showPopup(showFunction: () -> Unit, checkCondition: () -> Boolean) {
         if (checkCondition()) {
+            if (hasLight) {
+                layoutParams?.alpha = 0.7f
+                window.attributes = layoutParams
+            }
             try {
-                setAttributes()
                 showFunction.invoke()
-                if (isTranslate && popupSlide != TOP && popupSlide != BOTTOM) {
-                    showJob?.cancel()
-                    showJob = lifecycleOwner?.lifecycleScope?.launch {
-                        delay(NAV_BAR_DELAY)
-                        setNavigationBarColor()
+            } catch (_: IllegalStateException) {
+                // show 失败，必须回滚变暗的窗口 alpha，后面逻辑不再执行
+                restoreHostState()
+                return
+            }
+            lifecycleListener?.onPopupShow()
+            if (isTranslate && popupSlide != TOP && popupSlide != BOTTOM) {
+                showJob?.cancel()
+                showJob = lifecycleOwner?.lifecycleScope?.launch {
+                    delay(NAV_BAR_DELAY)
+                    if (isShowing) {
+                        setNavigationBarBackground(navigationBarColor)
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }
 
-    private fun setAttributes() {
-        if (hasLight) {
-            layoutParams?.alpha = 0.7f
-            window.attributes = layoutParams
+    /**
+     * 通用弹窗显示前置校验 (校验 Activity 状态正常)
+     */
+    private fun checkPopupShowConditions(): Boolean {
+        return Looper.myLooper() == Looper.getMainLooper() && !ownerActivity.isFinishing && !ownerActivity.isDestroyed
+    }
+
+    /**
+     * 通用销毁检测
+     */
+    override fun dismiss() {
+        if (!isShowing) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (window?.windowManager == null) return
+        if (window?.decorView == null) return
+        if (window?.decorView?.parent == null) return
+        showJob?.cancel()
+        try {
+            super.dismiss()
+        } catch (e: Exception) {
+            e.logE()
+            restoreHostState()
         }
     }
 
-    override fun dismiss() {
-        if (!isShowing) return
-        if ((context as? Activity)?.isFinishing.orFalse) return
-        if ((context as? Activity)?.isDestroyed.orFalse) return
-        if ((context as? Activity)?.window?.windowManager == null) return
-        if (window.windowManager == null) return
-        if (window.decorView.parent == null) return
-        super.dismiss()
+    /**
+     * 宿主 Activity 销毁时回调，子类重写，在这里清空自身业务回调/监听，防止内存泄漏
+     * 触发时机：lifecycleOwner.doOnDestroy，和 mBinding 解绑同一时机
+     * 1) BaseTopSheetDialogFragment/BaseBottomSheetDialogFragment 的监听统一嵌套 WeakReference
+     * 2) BaseDialog/BasePopupWindow 的监听重写该方法清空
+     */
+    protected open fun onHostActivityDestroy() {
+        lifecycleListener = null
+        mBinding?.unbind()
+        mBinding = null
+        dismiss()
     }
 
     /**
      * 设置导航栏高度
-     * 页面重写监听setOnWindowInsetsChanged,每次改变时候调用该方法
+     * 页面重写监听 setOnWindowInsetsChanged 每次改变时候调用该方法
      */
     open fun setNavigationBar(insets: WindowInsetsCompat) {
         val navBarBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
@@ -337,25 +343,29 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
     }
 
     /**
-     * 设置导航栏颜色,初始化随页面,调用一次即可 (需要注意电池黑白无法改变)
+     * 设置导航栏背景颜色 (UI黑白样式无法改变)
      */
-    open fun setNavigationBarColor(@ColorRes navigationBarColor: Int = getNavigationBarColor()) {
-        navigationBarView.background(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) navigationBarColor else R.color.bgBlack)
-    }
-
-    /**
-     * 获取导航栏颜色,可在基类重写
-     */
-    @ColorRes
-    open fun getNavigationBarColor(): Int {
-        return R.color.appNavigationBar
+    open fun setNavigationBarBackground(@ColorRes colorRes: Int) {
+        val targetResId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) colorRes else R.color.bgBlack
+        val tagKey = R.id.theme_background_tag
+        val oldResId = navigationBarView.getTag(tagKey) as? Int
+        if (oldResId != targetResId) {
+            if (targetResId <= 0) {
+                navigationBarView.background = null
+            } else {
+                navigationBarView.background(targetResId)
+            }
+            navigationBarView.setTag(tagKey, targetResId)
+        }
     }
 
     /**
      * 默认底部坐标展示
      */
     open fun show() {
-        if (!isShowing) showAtLocation(rootView, BOTTOM, 0, 0)
+        if (!isShowing) {
+            showAtLocation(rootView, BOTTOM, 0, 0)
+        }
     }
 
     /**
@@ -370,7 +380,8 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
     open fun showUp(anchor: View?, center: Boolean = true) {
         if (!isShowing) {
             /**
-             * Gravity.NO_GRAVITY->用于指定 PopupWindow 的对齐方式。Gravity.NO_GRAVITY 表示不使用任何默认的对齐方式，而是完全根据后面传入的 x 和 y 坐标来确定位置
+             * Gravity.NO_GRAVITY->
+             * 用于指定 PopupWindow 的对齐方式。Gravity.NO_GRAVITY 表示不使用任何默认的对齐方式，而是完全根据后面传入的 x 和 y 坐标来确定位置
              *
              * x->
              * 如果 center 为 true，则 x 坐标的计算方式是 (location[0] + anchor?.width.orZero / 2) - measuredWidth / 2。
@@ -397,7 +408,30 @@ abstract class BasePopupWindow<VDB : ViewDataBinding>(private val activity: Frag
      * 控件下方显示
      */
     open fun showDown(anchor: View?) {
-        if (!isShowing) showAsDropDown(anchor)
+        if (!isShowing) {
+            showAsDropDown(anchor)
+        }
+    }
+
+    /**
+     * 设置生命周期监听器
+     * 替代直接调用 setOnDismissListener
+     */
+    open fun setOnPopupLifecycleListener(listener: OnPopupLifecycleListener?) {
+        this.lifecycleListener = listener
+    }
+
+    final override fun setOnDismissListener(onDismissListener: OnDismissListener?) {
+        throw UnsupportedOperationException("禁止直接调用setOnDismissListener，请使用 setOnPopupLifecycleListener")
+    }
+
+    /**
+     * PopupWindow 生命周期监听接口
+     * 替代直接使用 setOnDismissListener / 手动处理 show 逻辑，避免外部覆盖导致内部状态恢复丢失
+     */
+    interface OnPopupLifecycleListener {
+        fun onPopupShow() {}
+        fun onPopupDismiss() {}
     }
     // </editor-fold>
 

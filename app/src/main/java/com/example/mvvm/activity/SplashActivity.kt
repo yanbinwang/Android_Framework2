@@ -5,10 +5,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.MotionEvent
-import android.view.ViewTreeObserver
 import com.example.common.BaseApplication.Companion.lastClickTime
 import com.example.common.base.BaseActivity
-import com.example.common.base.page.getFadePreview
+import com.example.common.base.page.getFadeDelayedFinish
 import com.example.common.config.RouterPath
 import com.example.common.utils.applyFullScreen
 import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
@@ -107,23 +106,31 @@ class SplashActivity : BaseActivity<ActivitySplashBinding>() {
                 // 高版本开启协程处理系统 Splash 动画
                 initSplash()
             } else {
-                // 定义一次性监听器（触发后立即移除）
-                val preDrawListener = object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        // 先移除监听器，避免重复触发
-                        mBinding?.root?.viewTreeObserver?.removeOnPreDrawListener(this)
-                        // 执行完整全屏配置
-                        window.applyFullScreen()
-                        // 跳转页面
-                        schedule(this@SplashActivity, {
-                            jump(true)
-                        }, 500)
-                        // 允许绘制
-                        return true
-                    }
+//                // 定义一次性监听器（触发后立即移除）
+//                val preDrawListener = object : ViewTreeObserver.OnPreDrawListener {
+//                    override fun onPreDraw(): Boolean {
+//                        // 先移除监听器，避免重复触发
+//                        mBinding?.root?.viewTreeObserver?.removeOnPreDrawListener(this)
+//                        // 执行完整全屏配置
+//                        window.applyFullScreen()
+//                        // 跳转页面
+//                        schedule({
+//                            jump(true)
+//                        }, 500)
+//                        // 允许绘制
+//                        return true
+//                    }
+//                }
+//                // 注册监听器
+//                mBinding?.root?.viewTreeObserver?.addOnPreDrawListener(preDrawListener)
+                doOnViewPreDraw(mBinding?.root) {
+                    // 执行完整全屏配置
+                    window.applyFullScreen()
+                    // 跳转页面
+                    schedule({
+                        jump(true)
+                    }, 500)
                 }
-                // 注册监听器
-                mBinding?.root?.viewTreeObserver?.addOnPreDrawListener(preDrawListener)
             }
         }
     }
@@ -144,7 +151,7 @@ class SplashActivity : BaseActivity<ActivitySplashBinding>() {
     private fun initSplash() {
         launch(Main.immediate) {
             // Splash 只存在半秒
-            delay(500)
+            delay(500L)
             // Splash 展示完毕,调取后会系统会立即回调mSplashScreen?.setOnExitAnimationListener,同时执行下方的jump(true)
             mKeepOn.set(false)
             // 当前Activity是任务栈的根，执行相应逻辑
@@ -164,7 +171,7 @@ class SplashActivity : BaseActivity<ActivitySplashBinding>() {
 //            } else {
 //                ARouterPath.LaunchActivity
 //            }, options = getFadePreview())
-            navigation(RouterPath.MainActivity, options = getFadePreview())
+            navigation(RouterPath.MainActivity, options = getFadeDelayedFinish())
         }
         if (isDelay) {
             launch(Main.immediate) {
@@ -250,7 +257,7 @@ class SplashActivity : BaseActivity<ActivitySplashBinding>() {
 //
 //    private fun jump() {
 ////        // 此时页面切换的间隙，窗口没有可显示的内容(启动页目前就是栈内最后一个页面,直接关闭会黑一下,然后才是拉起对应页面)
-////        navigation(ARouterPath.MainActivity, options = getCustomOption(this, R.anim.set_alpha_in, R.anim.set_alpha_out))
+////        navigation(ARouterPath.MainActivity, options = makeCustomAnimation(R.anim.set_alpha_in, R.anim.set_alpha_out))
 ////        // 延迟关闭启动页,解决黑屏问题
 ////        schedule(this, {
 ////            finish()

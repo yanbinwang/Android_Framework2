@@ -16,7 +16,6 @@ import android.widget.EditText
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.databinding.ViewDataBinding
 import androidx.fragment.app.FragmentActivity
@@ -27,7 +26,6 @@ import com.app.hubert.guide.NewbieGuide
 import com.app.hubert.guide.listener.OnGuideChangedListener
 import com.app.hubert.guide.listener.OnPageChangedListener
 import com.app.hubert.guide.model.GuidePage
-import com.example.common.BaseApplication
 import com.example.common.R
 import com.example.common.base.bridge.BaseImpl
 import com.example.common.base.bridge.BaseView
@@ -35,8 +33,6 @@ import com.example.common.base.page.navigation
 import com.example.common.event.Event
 import com.example.common.event.EventBus
 import com.example.common.utils.DataBooleanCache
-import com.example.common.utils.ScreenUtil.screenHeight
-import com.example.common.utils.ScreenUtil.screenWidth
 import com.example.common.utils.function.color
 import com.example.common.utils.function.registerResultWrapper
 import com.example.common.utils.manager.AppManager
@@ -48,24 +44,19 @@ import com.example.common.utils.setStatusBarLightMode
 import com.example.common.widget.dialog.AppDialog
 import com.example.common.widget.dialog.LoadingDialog
 import com.example.common.widget.textview.edittext.SpecialEditText
-import com.example.framework.utils.builder.TimerBuilder
+import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
+import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.value.currentTimeNano
-import com.example.framework.utils.function.value.isMainThread
 import com.example.framework.utils.function.value.orFalse
+import com.example.framework.utils.function.view.hideSoftInputFromWindow
 import com.example.framework.utils.logE
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.gyf.immersionbar.ImmersionBar
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers.Main
-import kotlinx.coroutines.SupervisorJob
-import me.jessyan.autosize.AutoSizeCompat
-import me.jessyan.autosize.AutoSizeConfig
 import java.lang.ref.WeakReference
 import java.lang.reflect.ParameterizedType
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.CoroutineContext
 
 /**
  * 底部弹框使用的dialog
@@ -74,9 +65,23 @@ import kotlin.coroutines.CoroutineContext
  * dialog?.setCancelable(false)
  * 2) 外部赋值
  * 每次都会重新新建,只需 setParams 其余会再走一次 initView (BaseTopSheetDialogFragment同理)
+ * show()
+ *     → onAttach
+ *     → onCreate
+ *     → onCreateView（反射inflate binding）
+ *     → onViewCreated → initView() / initEvent() / initData()
+ *     → onStart → dialog显示
+ * dismiss() // dismissAllowingStateLoss()
+ *     → onDestroyView
+ *         → mBinding.unbind() ✅
+ *         → liveData订阅全部清理
+ *         → 软键盘、insets监听清理
+ *     → onDestroy
+ * Fragment实例被销毁，对象回收
+ * 再次 show()：必须重新 new 子类实例，完整从头再来一遍，再次执行 onCreateView + onViewCreated + initView
  */
 @Suppress("UNCHECKED_CAST")
-abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomSheetDialogFragment(), CoroutineScope, BaseImpl, BaseView {
+abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomSheetDialogFragment(), BaseImpl, BaseView {
     val mDialog by lazy { mActivity?.let { AppDialog(it) } }
     val mPermission by lazy { mActivity?.let { PermissionHelper(it) } }
     val mActivity: FragmentActivity? get() { return WeakReference(activity).get() ?: AppManager.currentActivity() as? FragmentActivity }
@@ -92,13 +97,14 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
     private val loadingDialog by lazy { mActivity?.let { LoadingDialog(it) } }
     private val dataManager by lazy { ConcurrentHashMap<MutableLiveData<*>, Observer<Any?>>() }
     private val isShow: Boolean get() = dialog?.isShowing.orFalse && !isRemoving
-    private val job = SupervisorJob()
-    override val coroutineContext: CoroutineContext get() = Main.immediate + job
 
     // <editor-fold defaultstate="collapsed" desc="基类方法">
     override fun onAttach(context: Context) {
         super.onAttach(context)
         mContext = context
+        activity.doOnDestroy {
+            onHostActivityDestroy()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -116,12 +122,12 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        if (isMainThread) {
-            AutoSizeConfig.getInstance()
-                .setScreenWidth(screenWidth)
-                .setScreenHeight(screenHeight)
-            AutoSizeCompat.autoConvertDensityOfGlobal(resources)
-        }
+//        if (isMainThread) {
+//            AutoSizeConfig.getInstance()
+//                .setScreenWidth(screenWidth)
+//                .setScreenHeight(screenHeight)
+//            AutoSizeCompat.autoConvertDensityOfGlobal(resources)
+//        }
         return if (isBindingEnabled()) {
             try {
                 val superclass = javaClass.genericSuperclass
@@ -141,20 +147,9 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         return object : BottomSheetDialog(requireContext(), R.style.TransparentBottomSheetStyle) {
-            override fun dismiss() {
-                hideSoftKeyboard()
-                super.dismiss()
-            }
-
-            protected fun hideSoftKeyboard() {
-                val imm = BaseApplication.instance.applicationContext.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
-                imm?.hideSoftInputFromWindow(mBinding?.root?.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-            }
-
-            /**
-             * 点击EditText之外的部分关闭软键盘
-             */
+            // 点击 EditText 之外的部分关闭软键盘
             private var flagMove = false
+
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
                 when (ev.action) {
                     MotionEvent.ACTION_DOWN -> flagMove = false
@@ -164,38 +159,41 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
                             val v = currentFocus
                             if (isShouldHideInput(v, ev)) {
                                 clearEditTextFocus(v)
-                                hideInputMethod(v)
+//                                hideInputMethod(v)
+                                v.hideSoftInputFromWindow()
                             }
                             return super.dispatchTouchEvent(ev)
                         }
                     }
                 }
-                // 必不可少，否则所有的组件都不会有TouchEvent了
+                // 必不可少，否则所有的组件都不会有 TouchEvent 了
                 return if (window?.superDispatchTouchEvent(ev).orFalse) true else onTouchEvent(ev)
             }
 
-            protected fun hideInputMethod(v: View?) {
-//                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                val imm = ContextCompat.getSystemService(context, InputMethodManager::class.java)
-                imm?.hideSoftInputFromWindow(v?.windowToken, 0)
+//            protected fun hideInputMethod(v: View?) {
+////                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+//                val imm = ContextCompat.getSystemService(context, InputMethodManager::class.java)
+//                imm?.hideSoftInputFromWindow(v?.windowToken, 0)
+//            }
+
+            override fun dismiss() {
+//                hideSoftKeyboard()
+                mBinding?.root.hideSoftInputFromWindow(InputMethodManager.HIDE_NOT_ALWAYS)
+                super.dismiss()
             }
 
+//            protected fun hideSoftKeyboard() {
+//                val imm = mContext?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+//                imm?.hideSoftInputFromWindow(mBinding?.root?.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
+//            }
+
             /**
-             * 设置EditText失去焦点
+             * 设置 EditText 失去焦点
              */
             private fun clearEditTextFocus(view: View?) {
                 if (view != null && view is EditText) {
                     view.clearFocus()
                 }
-            }
-
-            private fun View.findSpecialEditTextParent(maxTimes: Int): View? {
-                var view = this
-                (0..maxTimes).forEach { i ->
-                    if (view is SpecialEditText) return view
-                    view = view.parent as? View ?: return null
-                }
-                return null
             }
 
             /**
@@ -206,7 +204,7 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
                     val leftTop = intArrayOf(0, 0)
                     val width: Int
                     val height: Int
-                    // 获取输入框当前的location位置
+                    // 获取输入框当前的 location 位置
                     val parent = v.findSpecialEditTextParent(5)
                     if (parent != null) {
                         parent.getLocationInWindow(leftTop)
@@ -221,10 +219,19 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
                     val top = leftTop[1]
                     val bottom = top + height
                     val right = left + width
-                    // 点击的是输入框区域，保留点击EditText的事件
+                    // 点击的是输入框区域，保留点击 EditText 的事件
                     return !(event.rawX.toInt() in left..right && event.rawY.toInt() in top..bottom)
                 }
                 return false
+            }
+
+            private fun View.findSpecialEditTextParent(maxTimes: Int): View? {
+                var view = this
+                (0..maxTimes).forEach { _ ->
+                    if (view is SpecialEditText) return view
+                    view = view.parent as? View ?: return null
+                }
+                return null
             }
         }
     }
@@ -249,7 +256,7 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
         try {
             super.show(manager, tag)
         } catch (e: Exception) {
-            e.logE
+            e.logE()
         }
     }
 
@@ -257,12 +264,16 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
         try {
             super.dismissAllowingStateLoss()
         } catch (e: Exception) {
-            e.logE
+            e.logE()
         }
     }
 
     protected open fun isBindingEnabled(): Boolean {
         return true
+    }
+
+    protected open fun onHostActivityDestroy() {
+        dismiss()
     }
 
     override fun initImmersionBar(statusBarDark: Boolean, navigationBarDark: Boolean, navigationBarColor: Int) {
@@ -272,6 +283,9 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
             setNavigationBarLightMode(navigationBarDark)
             setNavigationBarDrawable(navigationBarColor) {
                 onWindowInsetsChanged?.invoke(it)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isNavigationBarContrastEnforced = false
             }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -311,17 +325,12 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
         dialog?.window?.removeNavigationBarDrawable()
         clearOnActivityResultListener()
         clearOnWindowInsetsChanged()
-        mActivityResult.unregister()
-        mBinding?.unbind()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
         for ((liveData, obs) in dataManager) {
             liveData.removeObserver(obs)
         }
         dataManager.clear()
-        job.cancel()
+        mActivityResult.unregister()
+        mBinding?.unbind()
     }
     // </editor-fold>
 
@@ -339,7 +348,7 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
             }
         }
         dataManager[this] = storeObserver
-        observe(this@BaseBottomSheetDialogFragment, storeObserver)
+        observe(viewLifecycleOwner, storeObserver)
     }
 
     protected fun setOnActivityResultListener(onActivityResultListener: ((result: ActivityResult) -> Unit)) {
@@ -384,7 +393,7 @@ abstract class BaseBottomSheetDialogFragment<VDB : ViewDataBinding> : BottomShee
     override fun showDialog(flag: Boolean, second: Long, block: () -> Unit) {
         loadingDialog?.apply { setDialogCancelable(flag) }?.show()
         if (second > 0) {
-            TimerBuilder.schedule(this, {
+            schedule({
                 hideDialog()
                 block.invoke()
             }, second)

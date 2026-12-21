@@ -18,6 +18,7 @@ import android.view.MotionEvent.ACTION_DOWN
 import android.view.MotionEvent.ACTION_MOVE
 import android.view.MotionEvent.ACTION_UP
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.window.OnBackInvokedCallback
@@ -42,15 +43,15 @@ import com.app.hubert.guide.model.GuidePage
 import com.example.common.R
 import com.example.common.base.bridge.BaseImpl
 import com.example.common.base.bridge.BaseView
+import com.example.common.base.page.checkLargeScreen
 import com.example.common.base.page.interf.TransparentOwner
 import com.example.common.base.page.navigation
 import com.example.common.event.Event
 import com.example.common.event.EventBus
 import com.example.common.utils.DataBooleanCache
-import com.example.common.utils.ScreenUtil.screenHeight
-import com.example.common.utils.ScreenUtil.screenWidth
-import com.example.common.utils.builder.shortToast
+import com.example.common.utils.builder.ToastBuilder.showSystemToast
 import com.example.common.utils.function.registerResultWrapper
+import com.example.common.utils.function.string
 import com.example.common.utils.manager.AppManager
 import com.example.common.utils.permission.PermissionHelper
 import com.example.common.utils.removeNavigationBarDrawable
@@ -60,20 +61,24 @@ import com.example.common.utils.setStatusBarLightMode
 import com.example.common.widget.dialog.AppDialog
 import com.example.common.widget.dialog.LoadingDialog
 import com.example.common.widget.textview.edittext.SpecialEditText
-import com.example.framework.utils.builder.TimerBuilder
+import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
 import com.example.framework.utils.function.color
 import com.example.framework.utils.function.getIntent
+import com.example.framework.utils.function.overrideTransition
+import com.example.framework.utils.function.safeSetRequestedOrientation
 import com.example.framework.utils.function.value.hasAnnotation
 import com.example.framework.utils.function.value.isMainThread
 import com.gyf.immersionbar.ImmersionBar
 import com.therouter.TheRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.Main
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.jessyan.autosize.AutoSizeCompat
-import me.jessyan.autosize.AutoSizeConfig
+import me.jessyan.autosize.internal.CancelAdapt
+import me.jessyan.autosize.internal.CustomAdapt
 import java.lang.reflect.ParameterizedType
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -111,9 +116,8 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
     protected var mBinding: VDB? = null
     protected var mSplashScreen: SplashScreen? = null
     protected val mResultWrapper = registerResultWrapper()
-    protected val mActivityResult = mResultWrapper.registerResult {
-        onActivityResultListener?.invoke(it)
-    }
+    protected val mActivityResult = mResultWrapper.registerResult { onActivityResultListener?.invoke(it) }
+    private var pendingKillJob: Job? = null
     private var onWindowInsetsChanged: ((insets: WindowInsetsCompat) -> Unit)? = null
     private var onActivityResultListener: ((result: ActivityResult) -> Unit)? = null
     private val immersionBar by lazy { ImmersionBar.with(this) }
@@ -134,8 +138,8 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             })
-            // 在 Java/Kotlin 中，isAssignableFrom() 是 Class 类的一个方法，用于判断两个类之间的继承或实现关系。
-            // 具体来说，A.isAssignableFrom(B) 的含义是：判断类 B 是否是类 A 的子类（或实现类），或者 B 与 A 是同一个类。
+            // 在 Java/Kotlin 中，isAssignableFrom() 是 Class 类的一个方法，用于判断两个类之间的继承或实现关系
+            // 具体来说，A.isAssignableFrom(B) 的含义是：判断类 B 是否是类 A 的子类（或实现类），或者 B 与 A 是同一个类
             if (BaseActivity::class.java.isAssignableFrom(cls)) isAnyActivityStarting = true
         }
 
@@ -143,29 +147,12 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
             startActivityForResult(getIntent(cls, *pairs), requestCode)
             if (BaseActivity::class.java.isAssignableFrom(cls)) isAnyActivityStarting = true
         }
-
-        /**
-         * 1) 跳转三方页面专用：临时关闭当前页面的 EdgeToEdge / 全屏沉浸属性
-         *  作用：让下一个页面不会继承你的全屏、状态栏透明、导航栏透明
-         * 2) 给Intent追加隔离标志：不继承当前窗口全屏/EdgeToEdge属性 -> 新任务栈，彻底隔离窗口属性 ! 使用该标记即可
-         *  作用：addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-         */
-//        @Suppress("DEPRECATION")
-//        fun Activity.disableEdgeToEdgeTemporarily(@ColorRes statusBarColor: Int = android.R.color.black, @ColorRes navigationBarColor: Int = android.R.color.black) {
-//            // 恢复系统默认：内容不延伸到系统栏下面（最关键）
-//            WindowCompat.setDecorFitsSystemWindows(window, true)
-//            // 清除所有 LAYOUT_xxx 全屏标记
-//            val layoutFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-//            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and layoutFlags.inv()
-//            // 把系统栏恢复为不透明（防止三方页继承透明）
-//            window.statusBarColor = ContextCompat.getColor(this, statusBarColor)
-//            window.navigationBarColor = ContextCompat.getColor(this, navigationBarColor)
-//        }
     }
 
     /**
      * 复用页面时强制统一动画（右侧划入）
-     * 虽然定义了全局动画,但使用FLAG_ACTIVITY_REORDER_TO_FRONT拉起栈内已有 Activity 时，触发的是关闭动画对应的配置而非启动动画,故而直接重写
+     * 1) 虽然定义了全局动画,但使用 FLAG_ACTIVITY_REORDER_TO_FRONT 拉起栈内已有 Activity 时，触发的是关闭动画对应的配置而非启动动画,故而直接重写
+     * 2) 不指定 mode 则既能做入场，也能做出场动画
      */
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
@@ -186,59 +173,49 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
          * 在 Android 中，enableEdgeToEdge() 方法是在 API 29（Android 10） 及以上版本引入的，用于实现「边缘到边缘」（edge-to-edge）的显示效果（让内容延伸到状态栏和导航栏下方）。它的兼容性逻辑是：
          * 状态栏:
          * API 23-25
-         * 1. 内容延伸到状态栏下方
-         * 2. 颜色 = 传入的 statusBarStyle 对应模式的 scrim（默认透明）
-         * 3. 支持控制状态栏文字亮 / 暗色（通过 isAppearanceLightStatusBars）
+         *  (1) 内容延伸到状态栏下方
+         *  (2) 颜色 = 传入的 statusBarStyle 对应模式的 scrim（默认透明）
+         *  (3) 支持控制状态栏文字亮 / 暗色（通过 isAppearanceLightStatusBars）
          * API 26-28
-         * 同 API 23-25（颜色随 statusBarStyle 切换，支持文字亮 / 暗色）
+         *  (1) 同 API 23-25（颜色随 statusBarStyle 切换，支持文字亮 / 暗色）
          * API 29+
-         * 1. 内容延伸到状态栏下方
-         * 2. 颜色 = 透明（getScrimWithEnforcedContrast 逻辑）
-         * 3. 支持文字亮 / 暗色，新增 “对比度强制” 控制
+         *  (1) 内容延伸到状态栏下方
+         *  (2) 颜色 = 透明（getScrimWithEnforcedContrast 逻辑）
+         *  (3) 支持文字亮 / 暗色，新增 “对比度强制” 控制
          *
          * 导航栏:
          * API 23-25
-         * 1. 内容延伸到导航栏下方
-         * 2. 颜色固定为 navigationBarStyle.darkScrim（默认半透明黑：0x801b1b1b）
-         * 3. 不支持控制导航栏文字亮 / 暗色
+         *  (1) 内容延伸到导航栏下方
+         *  (2) 颜色固定为 navigationBarStyle.darkScrim（默认半透明黑：0x801b1b1b）
+         *  (3) 不支持控制导航栏文字亮 / 暗色
          * API 26-28
-         * 1. 内容延伸到导航栏下方
-         * 2. 颜色 = 传入的 navigationBarStyle 对应模式的 scrim（亮模式用 DefaultLightScrim，暗模式用 DefaultDarkScrim）
-         * 3. 支持控制导航栏文字亮 / 暗色
+         *  (1) 内容延伸到导航栏下方
+         *  (2) 颜色 = 传入的 navigationBarStyle 对应模式的 scrim（亮模式用 DefaultLightScrim，暗模式用 DefaultDarkScrim）
+         *  (3) 支持控制导航栏文字亮 / 暗色
          * API 29+
-         * 1. 内容延伸到导航栏下方
-         * 2. 颜色 = 透明（系统自动处理手势导航 / 三键导航的 scrim）
-         * 3. 支持文字亮 / 暗色，对比度由系统管理
+         *  (1) 内容延伸到导航栏下方
+         *  (2) 颜色 = 透明（系统自动处理手势导航 / 三键导航的 scrim）
+         *  (3) 支持文字亮 / 暗色，对比度由系统管理
          */
-        if (!shouldExcludeFullScreen()) {
-            enableEdgeToEdge()
-        }
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // 先检测大屏设备，避免布局加载
-        if (checkLargeScreen()) {
-            launch {
-                delay(800)
-                // 关闭所有Activity
-                finishAffinity()
-                // 终止进程（兼容所有安卓版本，捕获异常）
-                try {
-                    killProcess(myPid())
-                    exitProcess(0)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
+        // 未开启忽略拦截 并且 (平板设备 或者 处于Embedding分栏) → 执行杀进程
+        if (!isIgnoreMultiWindowKillEnabled()) {
+            // 如果检测到分屏，直接return，不执行后续逻辑
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
+                shutdownApp(string(R.string.splitScreenError))
+                return
             }
             // 如果检测到大屏设备，直接return，不执行后续逻辑
-            return
+            if (checkLargeScreen()) {
+                shutdownApp(string(R.string.largeScreenError))
+                return
+            }
         }
         initBefore()
         if (needTransparentOwner) {
-            overridePendingTransition(R.anim.set_alpha_in, R.anim.set_alpha_none)
-            requestedOrientation = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.O) {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
+            overrideTransition(R.anim.set_alpha_in, R.anim.set_alpha_none)
+            safeSetRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         }
         AppManager.addActivity(this)
         isAnyActivityStarting = false
@@ -258,38 +235,31 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
         initData()
     }
 
-    /**
-     * 检测大屏设备
-     * @return true-检测到大屏设备并弹出提示，false-正常设备
-     */
-    private var checkedLargeScreen = false
-    private fun checkLargeScreen(): Boolean {
-        if (checkedLargeScreen) return false
-        checkedLargeScreen = true
-        // 页面销毁直接返回
-        if (isFinishing || isDestroyed) return false
-        // 判断是否为大屏设备（宽度≥600dp）
-        val config = resources.configuration
-        // smallestScreenWidthDp 是设备物理尺寸，分屏不会变
-        val isPhysicalTablet = config.smallestScreenWidthDp >= 600
-        // 只要是物理平板 → 直接拦截，不管是不是分屏
-        if (isPhysicalTablet) {
-            "当前设备为平板/大屏设备，暂不支持使用".shortToast()
+    private fun shutdownApp(tip: String) {
+        pendingKillJob?.cancel()
+        pendingKillJob = launch {
+            showSystemToast(tip)
+            delay(800L)
+            if (!isFinishing && !isDestroyed) {
+                // 关闭所有Activity
+                finishAffinity()
+                // 终止进程（兼容所有安卓版本，捕获异常）
+                try {
+                    killProcess(myPid())
+                    exitProcess(0)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
         }
-        return isPhysicalTablet
     }
 
     /**
-     * 定义需要排除全屏的第三方包名前缀集合
+     * 是否忽略多窗口/大屏拦截杀进程规则
+     * @return true: 当前页面无视平板、Embedding分栏检测，不执行关闭进程逻辑
      */
-    private val excludeFullScreenPrefixes = listOf(
-        "io.rong.imkit",    // 融云IM相关页面
-        "com.xxx.thirdlib"  // 其他需要排除的第三方库包名前缀，按需添加
-    )
-    private fun shouldExcludeFullScreen(): Boolean {
-        val currentClassName = this::class.java.name
-        // 遍历前缀集合，只要匹配任意一个就返回true（需要排除）
-        return excludeFullScreenPrefixes.any { currentClassName.startsWith(it) }
+    protected open fun isIgnoreMultiWindowKillEnabled(): Boolean {
+        return false
     }
 
     /**
@@ -314,55 +284,55 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
     }
 
     /**
-     * 1.如果当前设备支持状态栏字体变色，会设置状态栏字体为黑色/如果当前设备不支持状态栏字体变色，会使当前状态栏加上透明度，否则不执行透明度
-     * 2.导航栏字体深色或亮色，只支持android O(api26)以上版本,背景在5.0+可设置,为兼顾最低6.0(23+)的手机,统一底部为白色
-     *
+     * 1) 如果当前设备支持状态栏字体变色，会设置状态栏字体为黑色/如果当前设备不支持状态栏字体变色，会使当前状态栏加上透明度，否则不执行透明度
+     * 2) 导航栏字体深色或亮色，只支持 android O(api26) 以上版本,背景在 5.0+ 可设置,为兼顾最低 6.0(23+) 的手机,统一底部为白色
      * ImmersionBar.with(this)
-     *              .transparentStatusBar()  //透明状态栏，不写默认透明色
-     *              .transparentNavigationBar()  //透明导航栏，不写默认黑色(设置此方法，fullScreen()方法自动为true)
-     *              .transparentBar()             //透明状态栏和导航栏，不写默认状态栏为透明色，导航栏为黑色（设置此方法，fullScreen()方法自动为true）
-     *              .statusBarColor(R.color.colorPrimary)     //状态栏颜色，不写默认透明色
-     *              .navigationBarColor(R.color.colorPrimary) //导航栏颜色，不写默认黑色
-     *              .barColor(R.color.colorPrimary)  //同时自定义状态栏和导航栏颜色，不写默认状态栏为透明色，导航栏为黑色
-     *              .statusBarAlpha(0.3f)  //状态栏透明度，不写默认0.0f
-     *              .navigationBarAlpha(0.4f)  //导航栏透明度，不写默认0.0F
-     *              .barAlpha(0.3f)  //状态栏和导航栏透明度，不写默认0.0f
-     *              .statusBarDarkFont(true)   //状态栏字体是深色，不写默认为亮色
-     *              .navigationBarDarkIcon(true) //导航栏图标是深色，不写默认为亮色
-     *              .autoDarkModeEnable(true) //自动状态栏字体和导航栏图标变色，必须指定状态栏颜色和导航栏颜色才可以自动变色哦
-     *              .autoStatusBarDarkModeEnable(true,0.2f) //自动状态栏字体变色，必须指定状态栏颜色才可以自动变色哦
-     *              .autoNavigationBarDarkModeEnable(true,0.2f) //自动导航栏图标变色，必须指定导航栏颜色才可以自动变色哦
-     *              .flymeOSStatusBarFontColor(R.color.btn3)  //修改flyme OS状态栏字体颜色
-     *              .fullScreen(true)      //有导航栏的情况下，activity全屏显示，也就是activity最下面被导航栏覆盖，不写默认非全屏
-     *              .hideBar(BarHide.FLAG_HIDE_BAR)  //隐藏状态栏或导航栏或两者，不写默认不隐藏
-     *              .addViewSupportTransformColor(toolbar)  //设置支持view变色，可以添加多个view，不指定颜色，默认和状态栏同色，还有两个重载方法
-     *              .titleBar(view)    //解决状态栏和布局重叠问题，任选其一
-     *              .titleBarMarginTop(view)     //解决状态栏和布局重叠问题，任选其一
-     *              .statusBarView(view)  //解决状态栏和布局重叠问题，任选其一
-     *              .fitsSystemWindows(true)    //解决状态栏和布局重叠问题，任选其一，默认为false，当为true时一定要指定statusBarColor()，不然状态栏为透明色，还有一些重载方法
-     *              .supportActionBar(true) //支持ActionBar使用
-     *              .statusBarColorTransform(R.color.orange)  //状态栏变色后的颜色
-     *              .navigationBarColorTransform(R.color.orange) //导航栏变色后的颜色
-     *              .barColorTransform(R.color.orange)  //状态栏和导航栏变色后的颜色
-     *              .removeSupportView(toolbar)  //移除指定view支持
-     *              .removeSupportAllView() //移除全部view支持
-     *              .navigationBarEnable(true)   //是否可以修改导航栏颜色，默认为true
-     *              .navigationBarWithKitkatEnable(true)  //是否可以修改安卓4.4和emui3.x手机导航栏颜色，默认为true
-     *              .navigationBarWithEMUI3Enable(true) //是否可以修改emui3.x手机导航栏颜色，默认为true
-     *              .keyboardEnable(true)  //解决软键盘与底部输入框冲突问题，默认为false，还有一个重载方法，可以指定软键盘mode
-     *              .keyboardMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)  //单独指定软键盘模式
-     *              .setOnKeyboardListener(new OnKeyboardListener() {    //软键盘监听回调，keyboardEnable为true才会回调此方法
-     *                    @Override
-     *                    public void onKeyboardChange(boolean isPopup, int keyboardHeight) {
-     *                        LogUtils.e(isPopup);  //isPopup为true，软键盘弹出，为false，软键盘关闭
-     *                    }
-     *               })
-     *              .setOnNavigationBarListener(onNavigationBarListener) //导航栏显示隐藏监听，目前只支持华为和小米手机
-     *              .setOnBarListener(OnBarListener) //第一次调用和横竖屏切换都会触发，可以用来做刘海屏遮挡布局控件的问题
-     *              .addTag("tag")  //给以上设置的参数打标记
-     *              .getTag("tag")  //根据tag获得沉浸式参数
-     *              .reset()  //重置所以沉浸式参数
-     *              .init();  //必须调用方可应用以上所配置的参数
+     *             .transparentStatusBar()  // 透明状态栏，不写默认透明色
+     *             .transparentNavigationBar()  // 透明导航栏，不写默认黑色(设置此方法，fullScreen()方法自动为 true)
+     *             .transparentBar()             // 透明状态栏和导航栏，不写默认状态栏为透明色，导航栏为黑色（设置此方法，fullScreen()方法自动为 true）
+     *             .statusBarColor(R.color.colorPrimary)     // 状态栏颜色，不写默认透明色
+     *             .navigationBarColor(R.color.colorPrimary) // 导航栏颜色，不写默认黑色
+     *             .barColor(R.color.colorPrimary)  // 同时自定义状态栏和导航栏颜色，不写默认状态栏为透明色，导航栏为黑色
+     *             .statusBarAlpha(0.3f)  // 状态栏透明度，不写默认 0.0f
+     *             .navigationBarAlpha(0.4f)  // 导航栏透明度，不写默认 0.0F
+     *             .barAlpha(0.3f)  // 状态栏和导航栏透明度，不写默认 0.0f
+     *             .statusBarDarkFont(true)   // 状态栏字体是深色，不写默认为亮色
+     *             .navigationBarDarkIcon(true) // 导航栏图标是深色，不写默认为亮色
+     *             .autoDarkModeEnable(true) // 自动状态栏字体和导航栏图标变色，必须指定状态栏颜色和导航栏颜色才可以自动变色哦
+     *             .autoStatusBarDarkModeEnable(true,0.2f) // 自动状态栏字体变色，必须指定状态栏颜色才可以自动变色哦
+     *             .autoNavigationBarDarkModeEnable(true,0.2f) // 自动导航栏图标变色，必须指定导航栏颜色才可以自动变色哦
+     *             .flymeOSStatusBarFontColor(R.color.btn3)  // 修改 flyme OS 状态栏字体颜色
+     *             .fullScreen(true)      // 有导航栏的情况下，activity 全屏显示，也就是 activity 最下面被导航栏覆盖，不写默认非全屏
+     *             .hideBar(BarHide.FLAG_HIDE_BAR)  // 隐藏状态栏或导航栏或两者，不写默认不隐藏
+     *             .addViewSupportTransformColor(toolbar)  // 设置支持 view 变色，可以添加多个 view，不指定颜色，默认和状态栏同色，还有两个重载方法
+     *             .titleBar(view)    // 解决状态栏和布局重叠问题，任选其一
+     *             .titleBarMarginTop(view)     // 解决状态栏和布局重叠问题，任选其一
+     *             .statusBarView(view)  // 解决状态栏和布局重叠问题，任选其一
+     *             .fitsSystemWindows(true)    // 解决状态栏和布局重叠问题，任选其一，默认为 false，当为 true 时一定要指定 statusBarColor()，不然状态栏为透明色，还有一些重载方法
+     *             .supportActionBar(true) // 支持 ActionBar 使用
+     *             .statusBarColorTransform(R.color.orange)  // 状态栏变色后的颜色
+     *             .navigationBarColorTransform(R.color.orange) // 导航栏变色后的颜色
+     *             .barColorTransform(R.color.orange)  // 状态栏和导航栏变色后的颜色
+     *             .removeSupportView(toolbar)  // 移除指定 view 支持
+     *             .removeSupportAllView() // 移除全部 view 支持
+     *             .navigationBarEnable(true)   // 是否可以修改导航栏颜色，默认为 true
+     *             .navigationBarWithKitkatEnable(true)  // 是否可以修改安卓 4.4 和 emui3.x 手机导航栏颜色，默认为 true
+     *             .navigationBarWithEMUI3Enable(true) // 是否可以修改 emui3.x 手机导航栏颜色，默认为true
+     *             .keyboardEnable(true)  // 解决软键盘与底部输入框冲突问题，默认为 false，还有一个重载方法，可以指定软键盘 mode
+     *             .keyboardMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)  // 单独指定软键盘模式
+     *             .setOnKeyboardListener(new OnKeyboardListener() {    // 软键盘监听回调，keyboardEnable 为 true 才会回调此方法
+     *                   @Override
+     *                   public void onKeyboardChange(boolean isPopup, int keyboardHeight) {
+     *                       LogUtils.e(isPopup);  // isPopup 为 true，软键盘弹出，为 false，软键盘关闭
+     *                   }
+     *              })
+     *             .setOnNavigationBarListener(onNavigationBarListener) // 导航栏显示隐藏监听
+     *             .setOnStatusBarListener(onStatusBarListener) // 状态栏显示隐藏监听
+     *             .setOnBarListener(OnBarListener) // 第一次调用、横竖屏切换、状态栏/导航栏显隐变化都会触发，可以用来获取 BarProperties 快照
+     *             .addTag("tag")  // 给以上设置的参数打标记
+     *             .getTag("tag")  // 根据 tag 获得沉浸式参数
+     *             .reset()  // 重置所以沉浸式参数
+     *             .init();  // 必须调用方可应用以上所配置的参数
      */
     override fun initImmersionBar(statusBarDark: Boolean, navigationBarDark: Boolean, navigationBarColor: Int) {
         super.initImmersionBar(statusBarDark, navigationBarDark, navigationBarColor)
@@ -371,6 +341,10 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
             setNavigationBarLightMode(navigationBarDark)
             setNavigationBarDrawable(navigationBarColor) {
                 onWindowInsetsChanged?.invoke(it)
+            }
+            // 关闭系统自动添加的遮罩层，导航栏区域完全透明 (背景白，图标黑本来对比度足够，但只要开启 edgeToEdge，系统默认强制加一层半透明黑色蒙层盖在导航栏区域) -> 三键导航虚拟按键
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isNavigationBarContrastEnforced = false
             }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -412,31 +386,76 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
     override fun initData() {
     }
 
+    /**
+     * https://cloud.tencent.com/developer/article/2406992
+     * https://blog.csdn.net/gitblog_00910/article/details/151599565
+     * class RotateActivity : BaseActivity<ActivityRotateBinding>(), CustomAdapt {
+     *     private var isLandscape = false
+     *     override fun onCreate(savedInstanceState: Bundle?) {
+     *         super.onCreate(savedInstanceState)
+     *         isLandscape = savedInstanceState?.getBoolean("land") ?: false
+     *     }
+     *
+     *     fun toggleOrientation() {
+     *         isLandscape = !isLandscape
+     *         requestedOrientation = if (isLandscape) {
+     *             ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+     *         } else {
+     *             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+     *         }
+     *         // 赋值 requestedOrientation，系统自动 recreate，触发 getResources()，触发 CustomAdapt 回调
+     *     }
+     *
+     *     override fun onSaveInstanceState(outState: Bundle) {
+     *         super.onSaveInstanceState(outState)
+     *         outState.putBoolean("land", isLandscape)
+     *     }
+     *
+     *     override fun isBaseOnWidth(): Boolean {
+     *         return !isLandscape
+     *     }
+     *
+     *     override fun getSizeInDp(): Float {
+     *         return if (isLandscape) {
+     *             640f // 横屏设计稿 dp
+     *         } else {
+     *             360f // 竖屏设计稿 dp
+     *         }
+     *     }
+     * }
+     */
     override fun getResources(): Resources {
         // AutoSize的防止界面错乱的措施,同时确认其在主线程运行
+        val res = super.getResources()
         if (isMainThread) {
-            AutoSizeConfig.getInstance()
-                .setScreenWidth(screenWidth)
-                .setScreenHeight(screenHeight)
-            AutoSizeCompat.autoConvertDensityOfGlobal(super.getResources())
+            when (this) {
+                is CancelAdapt -> {
+                    AutoSizeCompat.cancelAdapt(res)
+                }
+                is CustomAdapt -> {
+                    // CustomAdapt页面：交给AutoSize框架attachBaseContext处理，基类不要做全局覆盖
+                }
+                else -> {
+                    AutoSizeCompat.autoConvertDensityOfGlobal(res)
+                }
+            }
         }
-        return super.getResources()
+        return res
     }
 
-    override fun onStop() {
-        super.onStop()
-        AutoSizeConfig.getInstance().stop(this)
-    }
-
-    override fun onRestart() {
-        super.onRestart()
-        AutoSizeConfig.getInstance().restart()
-    }
+//    /**
+//     * 用户进入/退出多窗口瞬间回调
+//     *  1) 进入分屏：isInMultiWindow = true
+//     *  2) 退出分屏：isInMultiWindow = false
+//     */
+//    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+//        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+//    }
 
     override fun finish() {
         onFinishListener?.onFinish(this)
         super.finish()
-        if (needTransparentOwner) overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_out)
+        if (needTransparentOwner) overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_out)
     }
 
     override fun onDestroy() {
@@ -452,6 +471,7 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
         dataManager.clear()
         mActivityResult.unregister()
         mBinding?.unbind()
+        pendingKillJob?.cancel()
         job.cancel() // 之后再起的job无法工作
 //        coroutineContext.cancelChildren() // 之后再起的可以工作
     }
@@ -459,9 +479,38 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
 
     // <editor-fold defaultstate="collapsed" desc="页面管理方法">
     /**
+     * 注册一次性 OnPreDraw 监听；view完成第一次绘制前执行block，执行后自动移除监听，防止重复回调与内存泄漏
+     * @param targetView 监听依附的View，为空则block不会执行
+     * @param block 预绘制回调业务逻辑，仅执行一次
+     */
+    protected fun doOnViewPreDraw(targetView: View?, block: () -> Unit) {
+        targetView ?: return
+        val observer = targetView.viewTreeObserver
+        if(!observer.isAlive) return
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val realObserver = targetView.viewTreeObserver
+                try {
+                    if (realObserver.isAlive) {
+                        realObserver.removeOnPreDrawListener(this)
+                    }
+                } catch (_: IllegalStateException) {
+                    // 竞争场景 observer 突然死亡，移除失败
+                }
+                block.invoke()
+                return true
+            }
+        }
+        observer.addOnPreDrawListener(listener)
+    }
+
+    /**
      * ViewModel 中定义无值事件（用 Unit 替代 Any）
-     * val reason by lazy { MutableLiveData<Unit>() } // 无值事件
-     * Unit 类型的 value 是 Unit 实例（非 null），会触发回调
+     *  val reason by lazy { MutableLiveData<Unit>() } // 无值事件
+     *  Unit 类型的 value 是 Unit 实例（非 null），会触发回调
+     * putIfAbsent：
+     * 1) Key 不存在：插入新值，返回 null。
+     * 2) Key 已存在：不覆盖，返回已存在的那个旧 Value 对象本身（绝对不是 null，也不是什么“空值”）
      */
     protected fun <T> MutableLiveData<T>?.observe(block: T.() -> Unit) {
         this ?: return
@@ -699,7 +748,7 @@ abstract class BaseActivity<VDB : ViewDataBinding> : AppCompatActivity(), BaseIm
     override fun showDialog(flag: Boolean, second: Long, block: () -> Unit) {
         loadingDialog.apply { setDialogCancelable(flag) }.show()
         if (second > 0) {
-            TimerBuilder.schedule(this, {
+            schedule({
                 hideDialog()
                 block.invoke()
             }, second)

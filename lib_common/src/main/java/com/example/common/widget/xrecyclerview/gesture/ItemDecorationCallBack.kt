@@ -7,11 +7,12 @@ import com.example.common.widget.xrecyclerview.gesture.ItemDecorationHelper.Comp
 import com.example.framework.utils.function.value.orZero
 
 /**
- * 用于RecyclerView的适配器
+ * 用于 RecyclerView 的适配器
  */
-class ItemDecorationCallBack(mAdapter: RecyclerView.Adapter<*>?) : BaseGestureCallback() {
-    private var mSwipeEnable = true // 是否允许左滑删除
-    private val mCallBack = mAdapter as? OnItemDecorationListener // 适配器需继承OnItemTouchListener重写方法
+class ItemDecorationCallBack(adapter: RecyclerView.Adapter<*>?) : BaseGestureCallback() {
+    private var mDragEnable = true
+    private var mSwipeEnable = true
+    private val mCallBack = adapter as? OnItemDecorationListener
 
     /**
      * 返回可以滑动的方向,一般使用makeMovementFlags(int,int)
@@ -27,9 +28,8 @@ class ItemDecorationCallBack(mAdapter: RecyclerView.Adapter<*>?) : BaseGestureCa
     }
 
     /**
-     * 上下拖动item时回调,可以调用Adapter的notifyItemMoved方法来交换两个ViewHolder的位置，
-     * 最后返回true，
-     * 表示被拖动的ViewHolder已经移动到了目的位置
+     * 上下拖动 item 时回调,可以调用 Adapter 的 notifyItemMoved 方法来交换两个 ViewHolder 的位置，
+     * @param return true: 表示被拖动的 ViewHolder 已经移动到了目的位置
      */
     override fun onMove(recyclerView: RecyclerView?, viewHolder: RecyclerView.ViewHolder?, target: RecyclerView.ViewHolder?): Boolean {
         // 通知适配器,两个子条目位置发生改变
@@ -48,7 +48,7 @@ class ItemDecorationCallBack(mAdapter: RecyclerView.Adapter<*>?) : BaseGestureCa
      * 支持长按拖动,默认是true
      */
     override fun isLongPressDragEnabled(): Boolean {
-        return super.isLongPressDragEnabled()
+        return mDragEnable
     }
 
     /**

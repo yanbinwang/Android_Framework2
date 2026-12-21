@@ -1,6 +1,7 @@
 package com.example.common.utils.function
 
 import android.app.Activity
+import android.app.PendingIntent
 import android.app.SearchManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -23,7 +24,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
-import androidx.core.util.Pair
 import androidx.fragment.app.Fragment
 import com.example.common.R
 import com.example.common.base.page.ResultCode.RESULT_ALBUM
@@ -32,8 +32,9 @@ import com.example.common.base.page.ResultCode.RESULT_VIDEO
 import com.example.common.config.Constants
 import com.example.common.utils.StorageUtil.StorageType
 import com.example.common.utils.StorageUtil.getOutputFile
-import com.example.common.utils.builder.shortToast
-import com.example.framework.utils.function.value.hour
+import com.example.common.utils.builder.toast
+import com.example.framework.utils.function.value.hoursMs
+import com.example.framework.utils.function.value.toAndroidXPair
 import java.io.File
 import java.io.Serializable
 
@@ -130,7 +131,7 @@ fun Activity?.pullUpImage(requestCode: Int = RESULT_IMAGE): String? {
     this ?: return null
     val file = getOutputFile(StorageType.IMAGE)
     val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-    return startActivityForResult(file, intent, requestCode)
+    return launchCameraCapture(file, intent, requestCode)
 }
 
 /**
@@ -143,7 +144,7 @@ fun Activity?.pullUpImage(requestCode: Int = RESULT_IMAGE): String? {
  * 3) 系统onActivityResult回调里if (requestCode == RESULT_IMAGE) 表示有回调,此时验证文件路径是否成功创建
  * 4) 三个参数基本失效, 国产 ROM 深度定制相机忽略了对应参数的兼容, Google 自家相机（Pixel）也在 2019 年移除了支持, 传输参数是没有任何意义的, 定制化相机需自行依赖三方库做限制
  */
-fun Activity?.pullUpVideo(maxDurationMs: Long = 1.hour, maxSizeMb: Long = 10L, quality: Int = 0, requestCode: Int = RESULT_VIDEO): String? {
+fun Activity?.pullUpVideo(maxDurationMs: Long = 1.hoursMs, maxSizeMb: Long = 10L, quality: Int = 0, requestCode: Int = RESULT_VIDEO): String? {
     this ?: return null
     val file = getOutputFile(StorageType.VIDEO)
     val intent = Intent(MediaStore.ACTION_VIDEO_CAPTURE)
@@ -157,11 +158,15 @@ fun Activity?.pullUpVideo(maxDurationMs: Long = 1.hour, maxSizeMb: Long = 10L, q
     val safeQuality = if (quality == 0) 0 else 1
     intent.putExtra(MediaStore.EXTRA_VIDEO_QUALITY, safeQuality)
     // 正式开启录制视频
-    return startActivityForResult(file, intent, requestCode)
+    return launchCameraCapture(file, intent, requestCode)
 }
 
-private fun Activity?.startActivityForResult(file: File?, intent: Intent, requestCode: Int): String? {
-    if (null == file || null == this) return null
+/**
+ * 内部统一处理：构建 FileProvider URI → 注入 EXTRA_OUTPUT → 启动相机 → 返回文件路径
+ * 专供 pullUpImage / pullUpVideo 使用，勿作通用 startActivityForResult 替代
+ */
+private fun Activity.launchCameraCapture(file: File?, intent: Intent, requestCode: Int): String? {
+    if (null == file) return null
     try {
         val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             FileProvider.getUriForFile(this, "${Constants.APPLICATION_ID}.fileProvider", file)
@@ -281,11 +286,11 @@ fun Context?.pullUpNotification() {
 }
 
 /**
- * 拉起app
- * AndroidMainFest中写入包名配置清单
+ * 拉起 App
+ * AndroidMainFest 中写入包名配置清单
  * <queries>
- * <package android:name="com.google.android.apps.walletnfcrel" />
- * <package android:name="com.phonepe.app" />
+ *  <package android:name="com.google.android.apps.walletnfcrel" />
+ *  <package android:name="com.phonepe.app" />
  * </queries>
  */
 fun Context?.pullUpPackage(packageName: String) {
@@ -294,14 +299,14 @@ fun Context?.pullUpPackage(packageName: String) {
         val intent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        if (null != intent && intent.resolveActivity(packageManager) != null) {
+        if (intent?.resolveActivity(packageManager) != null) {
             startActivity(intent)
         } else {
-            "打开外部应用失败".shortToast()
+            "打开外部应用失败".toast()
         }
     } catch (e: Exception) {
         e.printStackTrace()
-        "未找到可打开的应用".shortToast()
+        "未找到可打开的应用".toast()
     }
 }
 
@@ -318,22 +323,23 @@ fun Context?.pullUpOtherApp(uri: Uri) {
         if (intent.resolveActivity(packageManager) != null) {
             startActivity(intent)
         } else {
-            "未找到可打开此链接的应用".shortToast()
+            "未找到可打开此链接的应用".toast()
         }
     } catch (e: Exception) {
         e.printStackTrace()
-        "打开外部应用失败".shortToast()
+        "打开外部应用失败".toast()
     }
 }
 
 /**
- * 从google搜索内容
+ * 唤起系统网页搜索，由用户设备默认支持WEB_SEARCH的应用执行搜索
+ * @param text 搜索关键词
  */
-fun Context?.toGoogleSearch(searchText: String) {
+fun Context?.toSearch(text: String) {
     this ?: return
     try {
         startActivity(Intent(Intent.ACTION_WEB_SEARCH).apply {
-            putExtra(SearchManager.QUERY, searchText)
+            putExtra(SearchManager.QUERY, text)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
     } catch (e: Exception) {
@@ -356,7 +362,7 @@ fun Context?.toBrowser(url: String) {
 }
 
 /**
- * 显示地图
+ * 显示地图 (唤起设备上任意支持 geo 协议的地图 App)
  */
 fun Context?.toMap(longitude: Double, latitude: Double) {
     this ?: return
@@ -372,7 +378,7 @@ fun Context?.toMap(longitude: Double, latitude: Double) {
 /**
  * 拨打电话
  */
-fun Context?.toPhone(tel: String) {
+fun Context?.toDial(tel: String) {
     this ?: return
     try {
         startActivity(Intent(Intent.ACTION_DIAL, "tel:$tel".toUri()).apply {
@@ -385,25 +391,10 @@ fun Context?.toPhone(tel: String) {
 
 /**
  * 调用发短信的程序
+ * @param tel 收件人
+ * @param text 短信内容
  */
-fun Context?.toSMS(text: String) {
-    this ?: return
-//    try {
-//        startActivity(Intent(Intent.ACTION_VIEW).apply {
-//            type = "vnd.android-dir/mms-sms"
-//            putExtra("sms_body", text)
-//            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-//        })
-//    } catch (e: Exception) {
-//        e.printStackTrace()
-//    }
-    toSMSApp("", text)
-}
-
-/**
- * 发短信
- */
-fun Context?.toSMSApp(tel: String, text: String) {
+fun Context?.toSMS(tel: String = "", text: String) {
     this ?: return
     try {
         startActivity(Intent(Intent.ACTION_SENDTO, "smsto:$tel".toUri()).apply {
@@ -421,9 +412,14 @@ fun Context?.toSMSApp(tel: String, text: String) {
 fun Context?.openZip(filePath: String) = openFile(filePath, "application/x-zip-compressed")
 
 /**
- * 打开word
+ * 打开 Word
  */
 fun Context?.openWord(filePath: String) = openFile(filePath, "application/msword")
+
+/**
+ * 打开默认视频播放器
+ */
+fun Context?.openVideo(filePath: String) = openFile(filePath, "video/*")
 
 /**
  * 打开安装包
@@ -431,32 +427,27 @@ fun Context?.openWord(filePath: String) = openFile(filePath, "application/msword
 fun Context?.openSetupApk(filePath: String) = openFile(filePath, "application/vnd.android.package-archive")
 
 /**
- * 打开系统默认视频播放器
- */
-fun Context?.openVideo(filePath: String) = openFile(filePath, "video/*")
-
-/**
  * 统一开启文件
  * https://zhuanlan.zhihu.com/p/260340912
- * @filePath 完整绝对路径 -> /storage/emulated/0/Android/data/xxx/files/test.zip
+ * @filePath 完整绝对路径 (/storage/emulated/0/Android/data/xxx/files/test.zip)
  */
-fun Context?.openFile(filePath: String, type: String) {
+fun Context?.openFile(filePath: String, fileType: String) {
     this ?: return
     val file = File(filePath)
     if (file.isFileValid()) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW).apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    setDataAndType(FileProvider.getUriForFile(this@openFile, "${Constants.APPLICATION_ID}.fileProvider", file), type)
+                    setDataAndType(FileProvider.getUriForFile(this@openFile, "${Constants.APPLICATION_ID}.fileProvider", file), fileType)
                 } else {
-                    setDataAndType("file://$filePath".toUri(), type)
+                    setDataAndType("file://$filePath".toUri(), fileType)
                 }
                 // FLAG_ACTIVITY_NEW_TASK -> 系统创建一个全新任务栈 (返回时 → 回到文件管理器 / 系统页面，而不是应用，任何上下文都能调用（Activity / Application / View）)
                 flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
             })
         } catch (e: Exception) {
             e.printStackTrace()
-            "未找到合适的应用来打开此文件，请安装相关应用".shortToast()
+            "未找到合适的应用来打开此文件，请安装相关应用".toast()
         }
     }
 }
@@ -481,7 +472,7 @@ fun Context?.sendFile(filePath: String, fileType: String? = "*/*", title: String
             }, title))
         } catch (e: Exception) {
             e.printStackTrace()
-            "分享失败，请重试".shortToast()
+            "分享失败，请重试".toast()
         }
     }
 }
@@ -492,7 +483,7 @@ fun Context?.sendFile(filePath: String, fileType: String? = "*/*", title: String
 private fun File?.isFileValid(): Boolean {
     this ?: return false
     return if (!absolutePath.isPathExists()) {
-        R.string.sourcePathError.shortToast()
+        R.string.sourcePathError.toast()
         false
     } else {
         true
@@ -546,6 +537,13 @@ inline fun <reified T : Serializable> Intent?.intentSerializable(key: String): T
     }
 }
 
+inline fun <reified T : Serializable> Intent?.intentSerializable(key: String, default: T): T {
+    this ?: return default
+    val rawValue = intentSerializable<T>(key)
+    return rawValue ?: default
+}
+
+@Suppress("UNCHECKED_CAST")
 inline fun <reified T : Serializable> Intent?.intentSerializableArrayList(name: String): ArrayList<T>? {
     this ?: return null
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -553,6 +551,12 @@ inline fun <reified T : Serializable> Intent?.intentSerializableArrayList(name: 
     } else {
         getSerializableExtra(name)
     } as? ArrayList<T>
+}
+
+inline fun <reified T : Serializable> Intent?.intentSerializableArrayList(name: String, default: ArrayList<T>): ArrayList<T> {
+    this ?: return default
+    val rawValue = intentSerializableArrayList<T>(name)
+    return rawValue ?: default
 }
 
 inline fun <reified T : Parcelable> Intent?.intentParcelable(key: String): T? {
@@ -564,6 +568,12 @@ inline fun <reified T : Parcelable> Intent?.intentParcelable(key: String): T? {
     }
 }
 
+inline fun <reified T : Parcelable> Intent?.intentParcelable(key: String, default: T): T {
+    this ?: return default
+    val rawValue = intentParcelable<T>(key)
+    return rawValue ?: default
+}
+
 inline fun <reified T : Parcelable> Intent?.intentParcelableArrayList(name: String): ArrayList<T>? {
     this ?: return null
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -573,116 +583,236 @@ inline fun <reified T : Parcelable> Intent?.intentParcelableArrayList(name: Stri
     }
 }
 
-/**
- * makeCustomAnimation
- * 效果：借助自定义的动画资源，达成 Activity 切换时的过渡效果。
- * 用法：
- * // 从activityA跳转到activityB时使用自定义动画
- * Intent intent = new Intent(activityA, activityB);
- * ActivityOptions options = ActivityOptions.makeCustomAnimation(
- *     activityA,
- *     R.anim.slide_in_right,  // 进入动画
- *     R.anim.slide_out_left   // 退出动画
- * ActivityCompat.startActivity(activityA, intent, options.toBundle());
- * 实现效果：新 Activity 从右侧滑入，旧 Activity 向左侧滑出。
- */
-fun getCustomOption(context: Context, enterResId: Int, exitResId: Int): ActivityOptionsCompat {
-    return ActivityOptionsCompat.makeCustomAnimation(context, enterResId, exitResId)
-}
-
-/**
- * makeScaleUpAnimation
- * 效果：新 Activity 从特定位置开始，进行缩放和淡入操作。
- * 用法：
- * // 从坐标(startX, startY)处以初始尺寸(startWidth, startHeight)开始缩放
- * ActivityOptions options = ActivityOptions.makeScaleUpAnimation(
- *     view,           // 动画起始的视图
- *     startX,         // X轴起始坐标
- *     startY,         // Y轴起始坐标
- *     startWidth,     // 初始宽度
- *     startHeight     // 初始高度
- * );
- * 实现效果：新 Activity 从指定点开始，逐渐放大到全屏
- */
-fun getScaleUpOption(view: View, startX: Int, startY: Int, width: Int, height: Int): ActivityOptionsCompat {
-    return ActivityOptionsCompat.makeScaleUpAnimation(view, startX, startY, width, height)
-}
-
-/**
- * makeThumbnailScaleUpAnimation
- * 效果：以缩略图为基础，实现 Activity 的缩放过渡效果。
- * 用法：
- * // 共享缩略图的缩放动画
- * Bitmap thumbnail = getThumbnailBitmap(); // 获取缩略图
- * ActivityOptions options = ActivityOptions.makeThumbnailScaleUpAnimation(
- *     sourceView,     // 源视图
- *     thumbnail,      // 缩略图
- *     startX,         // 起始X坐标
- *     startY          // 起始Y坐标
- * );
- * 实现效果：新 Activity 从缩略图位置开始，逐步放大到全屏。
- */
-fun getThumbnailScaleUpOption(view: View, thumbnail: Bitmap, startX: Int, startY: Int): ActivityOptionsCompat {
-    return ActivityOptionsCompat.makeThumbnailScaleUpAnimation(view, thumbnail, startX, startY)
+inline fun <reified T : Parcelable> Intent?.intentParcelableArrayList(name: String, default: ArrayList<T>): ArrayList<T> {
+    this ?: return default
+    val rawValue = intentParcelableArrayList<T>(name)
+    return rawValue ?: default
 }
 
 /**
  * makeSceneTransitionAnimation
- * 效果：实现共享元素在不同 Activity 之间的平滑过渡。
+ * 效果：
+ *  实现共享元素在不同 Activity 之间的平滑过渡
  * 用法：
- * // 共享元素的场景过渡动画
- * Intent intent = new Intent(this, DetailActivity.class);
- * ActivityOptions options = ActivityOptions.makeSceneTransitionAnimation(
- *     this,
- *     Pair.create(view1, "shared_element_name1"), // 共享元素1
- *     Pair.create(view2, "shared_element_name2")  // 共享元素2
- * );
- * ActivityCompat.startActivity(this, intent, options.toBundle());
- * 实现效果：共享元素在 Activity 切换时保持视觉连贯性，仿佛是同一个元素在移动或变换。
+ *  共享元素的场景过渡动画
+ *  Intent intent = new Intent(this, DetailActivity.class);
+ *  ActivityOptions options = ActivityOptions.makeSceneTransitionAnimation(
+ *      this,
+ *      Pair.create(view1, "shared_element_name1"), // 共享元素1
+ *      Pair.create(view2, "shared_element_name2")); // 共享元素2
+ *  ActivityCompat.startActivity(this, intent, options.toBundle());
+ * 实现效果：
+ *  共享元素在 Activity 切换时保持视觉连贯性，仿佛是同一个元素在移动或变换
  */
-fun getSceneTransitionOption(activity: Activity, vararg sharedElements: Pair<View, String>): ActivityOptionsCompat {
-    return ActivityOptionsCompat.makeSceneTransitionAnimation(activity, *sharedElements)
+fun Activity?.makeSceneTransitionAnimation(vararg sharedElements: Pair<View, String>): ActivityOptionsCompat? {
+    this ?: return null
+    return ActivityOptionsCompat.makeSceneTransitionAnimation(this, *sharedElements.map { it.toAndroidXPair() }.toTypedArray())
+}
+
+/**
+ * makeCustomAnimation
+ * 效果：
+ *  借助自定义的动画资源，达成 Activity 切换时的过渡效果
+ * 用法：
+ *  从 ActivityA 跳转到 ActivityB 时使用自定义动画
+ *  Intent intent = new Intent(activityA, activityB);
+ *  ActivityOptions options = ActivityOptions.makeCustomAnimation(
+ *      activityA,
+ *      R.anim.slide_in_right,  // 进入动画
+ *      R.anim.slide_out_left); // 退出动画
+ *  ActivityCompat.startActivity(activityA, intent, options.toBundle());
+ * 实现效果：
+ *  新 Activity 从右侧滑入，旧 Activity 向左侧滑出
+ */
+fun Context?.makeCustomAnimation(enterResId: Int, exitResId: Int): ActivityOptionsCompat? {
+    this ?: return null
+    return ActivityOptionsCompat.makeCustomAnimation(this, enterResId, exitResId)
+}
+
+/**
+ * makeScaleUpAnimation
+ * 效果：
+ *  新 Activity 从特定位置开始，进行缩放和淡入操作
+ * 用法：
+ *  从坐标(startX, startY)处以初始尺寸(startWidth, startHeight)开始缩放
+ *  ActivityOptions options = ActivityOptions.makeScaleUpAnimation(
+ *      view,           // 动画起始的视图
+ *      startX,         // X轴起始坐标
+ *      startY,         // Y轴起始坐标
+ *      startWidth,     // 初始宽度
+ *      startHeight);   // 初始高度
+ * 实现效果：
+ *  新 Activity 从指定点开始，逐渐放大到全屏
+ */
+fun View?.makeScaleUpAnimation(startX: Int, startY: Int, width: Int, height: Int): ActivityOptionsCompat? {
+    this ?: return null
+    return ActivityOptionsCompat.makeScaleUpAnimation(this, startX, startY, width, height)
+}
+
+/**
+ * makeThumbnailScaleUpAnimation
+ * 效果：
+ *  以缩略图为基础，实现 Activity 的缩放过渡效果
+ * 用法：
+ *  共享缩略图的缩放动画
+ *  Bitmap thumbnail = getThumbnailBitmap(); // 获取缩略图
+ *  ActivityOptions options = ActivityOptions.makeThumbnailScaleUpAnimation(
+ *      sourceView,     // 源视图
+ *      thumbnail,      // 缩略图
+ *      startX,         // 起始X坐标
+ *      startY);        // 起始Y坐标
+ * 实现效果：
+ *   新 Activity 从缩略图位置开始，逐步放大到全屏
+ */
+fun View?.makeThumbnailScaleUpAnimation(thumbnail: Bitmap, startX: Int, startY: Int): ActivityOptionsCompat? {
+    this ?: return null
+    return ActivityOptionsCompat.makeThumbnailScaleUpAnimation(this, thumbnail, startX, startY)
 }
 
 /**
  * makeClipRevealAnimation
- * 效果：以圆形或矩形的方式，显示新 Activity。
+ * 效果：
+ *  以圆形或矩形的方式，显示新 Activity
  * 用法：
- * // 从指定位置开始的圆形显示动画
- * ActivityOptions options = ActivityOptions.makeClipRevealAnimation(
- *     targetView,     // 目标视图
- *     startX,         // 起始X坐标
- *     startY,         // 起始Y坐标
- *     width,          // 宽度
- *     height          // 高度
- * );
- * 实现效果：新 Activity 从指定点开始，像水波一样逐渐显示出来。
+ *  从指定位置开始的圆形显示动画
+ *  ActivityOptions options = ActivityOptions.makeClipRevealAnimation(
+ *      targetView,     // 目标视图
+ *      startX,         // 起始X坐标
+ *      startY,         // 起始Y坐标
+ *      width,          // 宽度
+ *      height);        // 高度
+ * 实现效果：
+ *  新 Activity 从指定点开始，像水波一样逐渐显示出来
  */
-fun getClipRevealOption(view: View, startX: Int, startY: Int, width: Int, height: Int): ActivityOptionsCompat {
-    return ActivityOptionsCompat.makeClipRevealAnimation(view, startX, startY, width, height)
+fun View?.makeClipRevealAnimation(startX: Int, startY: Int, width: Int, height: Int): ActivityOptionsCompat? {
+    this ?: return null
+    return ActivityOptionsCompat.makeClipRevealAnimation(this, startX, startY, width, height)
 }
 
 /**
  * makeTaskLaunchBehind
- * 效果：在当前 Activity 的后面启动新的 Activity 任务。
+ * 效果：
+ *  在当前 Activity 的后面启动新的 Activity 任务
  * 用法：
- * // 在当前Activity后面启动新任务
- * ActivityOptions options = ActivityOptions.makeTaskLaunchBehind();
- * startActivity(intent, options.toBundle());
+ *  在当前Activity后面启动新任务
+ *  ActivityOptions options = ActivityOptions.makeTaskLaunchBehind();
+ *  startActivity(intent, options.toBundle());
  */
-fun getTaskLaunchBehind(): ActivityOptionsCompat {
+fun makeTaskLaunchBehind(): ActivityOptionsCompat {
     return ActivityOptionsCompat.makeTaskLaunchBehind()
 }
 
 /**
- * setLaunchBounds
- * 效果：对 Activity 的启动区域进行限制。
+ * makeBasic.setLaunchBounds
+ * 效果：
+ *  对 Activity 的启动区域进行限制
  * 用法：
- * // 设置Activity的启动边界
- * ActivityOptions options = ActivityOptions.makeBasic();
- * options.setLaunchBounds(new Rect(left, top, right, bottom));
- * startActivity(intent, options.toBundle());
+ *  设置Activity的启动边界
+ *  ActivityOptions options = ActivityOptions.makeBasic();
+ *  options.setLaunchBounds(new Rect(left, top, right, bottom));
+ *  startActivity(intent, options.toBundle());
  */
-fun getMakeBasic(left: Int, top: Int, right: Int, bottom: Int): ActivityOptionsCompat {
+fun makeBasic(left: Int, top: Int, right: Int, bottom: Int): ActivityOptionsCompat {
     return ActivityOptionsCompat.makeBasic().apply { launchBounds = Rect(left, top, right, bottom) }
+}
+
+/**
+ * 创建跳转到 Activity 的 PendingIntent
+ * 用途：
+ *  点击通知后打开指定页面。
+ * 适用场景：
+ *  消息通知点击跳转到聊天详情页
+ *  推送通知跳转到文章/商品详情
+ *  画中画（PiP）窗口中的按钮触发页面跳转
+ *
+ * @param requestCode 请求码，用于区分不同的 PendingIntent。
+ *                    相同 Intent + 不同 requestCode = 不同的 PendingIntent；
+ *                    相同 Intent + 相同 requestCode = 同一个 PendingIntent（会被覆盖）。
+ * @param intent      目标 Activity 的 Intent
+ * @param flags       PendingIntent 标志位，如 FLAG_UPDATE_CURRENT
+ */
+fun Context.getActivityPendingIntent(requestCode: Int, intent: Intent, flags: Int): PendingIntent {
+    return PendingIntent.getActivity(this, requestCode, intent, getPendingIntentFlags(flags))
+}
+
+/**
+ * 创建发送广播的 PendingIntent
+ * 用途：
+ *  触发一个 BroadcastReceiver，不启动任何 UI 组件。
+ * 适用场景：
+ *  画中画（PiP）自定义按钮回调（如暂停/播放、关闭）
+ *  通知栏自定义按钮（如"标记已读"、"删除"）
+ *  定时任务 / AlarmManager 触发
+ *
+ * @param requestCode 请求码，用于区分不同的 PendingIntent
+ * @param intent      目标 BroadcastReceiver 的 Intent
+ * @param flags       PendingIntent 标志位，如 FLAG_UPDATE_CURRENT
+ */
+fun Context.getBroadcastPendingIntent(requestCode: Int, intent: Intent, flags: Int): PendingIntent {
+    return PendingIntent.getBroadcast(this, requestCode, intent, getPendingIntentFlags(flags))
+}
+
+/**
+ * 创建启动 Service 的 PendingIntent
+ * 用途：
+ *  通过通知或外部组件启动后台 Service。
+ * 注意：Android 8.0+ 后台启动 Service 受限，若目标是前台服务请优先使用 [getForegroundServicePendingIntent]。
+ * 适用场景：
+ *  通知栏按钮触发后台下载/上传任务
+ *  媒体播放控制（兼容 API < 26 的设备）
+ *  定位追踪等需要长期运行的后台任务
+ *
+ * @param requestCode 请求码，用于区分不同的 PendingIntent
+ * @param intent      目标 Service 的 Intent
+ * @param flags       PendingIntent 标志位，如 FLAG_UPDATE_CURRENT
+ */
+fun Context.getServicePendingIntent(requestCode: Int, intent: Intent, flags: Int): PendingIntent {
+    return PendingIntent.getService(this, requestCode, intent, getPendingIntentFlags(flags))
+}
+
+/**
+ * 创建启动前台服务的 PendingIntent（API 26+）
+ * 用途：
+ * 专门用于启动 ForegroundService，内部自动处理 Android 8.0+ 的前台服务启动限制。
+ * 与 [getServicePendingIntent] 的区别：
+ *  语义更明确，表明意图是启动前台服务而非普通后台服务
+ *  系统会进行前台服务权限检查，避免隐式启动异常
+ *  在 API < 26 设备上应降级使用 [getServicePendingIntent]
+ * 适用场景：
+ *  音乐播放器通知栏的播放/暂停/切歌按钮
+ *  运动类 App 通知栏的开始/停止记录按钮
+ *  文件下载/上传进度通知的操作按钮
+ *
+ * @param requestCode 请求码，用于区分不同的 PendingIntent
+ * @param intent      目标 ForegroundService 的 Intent
+ * @param flags       PendingIntent 标志位，如 FLAG_UPDATE_CURRENT
+ */
+@RequiresApi(Build.VERSION_CODES.O)
+fun Context.getForegroundServicePendingIntent(requestCode: Int, intent: Intent, flags: Int): PendingIntent {
+    return PendingIntent.getForegroundService(this, requestCode, intent, getPendingIntentFlags(flags))
+}
+
+/**
+ * 配置可变性
+ * FLAG_UPDATE_CURRENT
+ * 如果 PendingIntent 已经存在，系统会更新这个 PendingIntent 中的额外数据（Intent 中的 extra），但不会改变 PendingIntent 的其他属性（如动作、数据、类型等）。也就是说，它会复用已有的 PendingIntent 实例，并更新其携带的数据
+ *
+ * FLAG_ONE_SHOT
+ * 标志表示这个 PendingIntent 只能被使用一次。一旦 PendingIntent 被触发，它就会被自动取消，后续再次尝试使用该 PendingIntent 时将不会生效
+ *
+ * FLAG_CANCEL_CURRENT
+ * 如果 PendingIntent 已经存在，会先取消该 PendingIntent，然后重新创建一个新的 PendingIntent。常用于需要确保每次使用的 PendingIntent 都是全新的场景
+ *
+ * FLAG_IMMUTABLE
+ * 从 Android 12（API 级别 31）开始引入，用于指定 PendingIntent 是不可变的。使用该标志可以提高应用的安全性，防止 PendingIntent 被恶意篡改
+ * 在 Android 12 及以上版本，对于一些特定的 PendingIntent 创建，要求必须使用 FLAG_IMMUTABLE 或 FLAG_MUTABLE 标志
+ */
+private fun getPendingIntentFlags(baseFlags: Int): Int {
+    return when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            // Android S 及以上必须显式指定可变性，推荐默认使用 FLAG_IMMUTABLE（更安全）
+            baseFlags or PendingIntent.FLAG_IMMUTABLE
+        }
+        else -> baseFlags
+    }
 }

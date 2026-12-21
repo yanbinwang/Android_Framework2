@@ -8,14 +8,15 @@ import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.Point
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.VectorDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
@@ -28,12 +29,11 @@ import androidx.core.graphics.ColorUtils.calculateLuminance
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.window.layout.WindowMetricsCalculator
 import com.example.common.BaseApplication
 import com.example.common.R
 import com.example.common.utils.function.color
-import com.example.common.utils.manager.AppManager
-import com.example.framework.utils.function.value.orZero
-import kotlin.LazyThreadSafetyMode.NONE
 import kotlin.math.max
 import kotlin.properties.Delegates
 
@@ -42,30 +42,53 @@ import kotlin.properties.Delegates
  * @author yan
  */
 object ScreenUtil {
-
+//    /**
+//     * 获取屏幕高度（像素值px）
+//     * 一旦初始化后不会随屏幕旋转等情况更新
+//     */
+//    val screenHeight by lazy(NONE) { screenHeight() }
+//
+//    /**
+//     * 获取屏幕宽度（像素值px）
+//     * 一旦初始化后不会随屏幕旋转等情况更新
+//     */
+//    val screenWidth by lazy(NONE) { screenWidth() }
+//
+//    /**
+//     * 获取屏幕密度/比值（dpi值）
+//     * 一旦初始化后不会随屏幕旋转等情况更新
+//     */
+//    val screenDensity by lazy(NONE) { screenDensity() }
     /**
      * 获取屏幕高度（像素值px）
-     * 一旦初始化后不会随屏幕旋转等情况更新
+     * 1) 整机物理屏幕尺寸，不是Activity窗口
+     * 2) 每次访问实时计算，可跟随屏幕旋转/折叠硬件状态更新；
+     * 3) 禁止用于布局、pt尺寸换算！仅用于设备硬件埋点。
      */
-    val screenHeight by lazy(NONE) { screenHeight() }
+    val screenHeight: Int
+        get() = screenHeight()
 
     /**
      * 获取屏幕宽度（像素值px）
-     * 一旦初始化后不会随屏幕旋转等情况更新
+     * 1) 整机物理屏幕尺寸，不是Activity窗口
+     * 2) 每次访问实时计算，可跟随屏幕旋转/折叠硬件状态更新；
+     * 3) 禁止用于布局、pt尺寸换算！仅用于设备硬件埋点。
      */
-    val screenWidth by lazy(NONE) { screenWidth() }
+    val screenWidth: Int
+        get() = screenWidth()
 
     /**
      * 获取屏幕密度/比值（dpi值）
-     * 一旦初始化后不会随屏幕旋转等情况更新
+     * 1) 整机屏幕属性
+     * 2) 每次访问实时计算
      */
-    val screenDensity by lazy(NONE) { screenDensity() }
+    val screenDensity: Int
+        get() = screenDensity()
 
     /**
      * 获取屏幕宽度（px）
      * 根据屏幕方向返回宽度：竖屏时为 widthPixels，横屏时为 heightPixels（因横屏时宽高会交换）
      */
-    @JvmStatic
     fun screenWidth(context: Context = BaseApplication.instance.applicationContext): Int {
         return if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
             context.resources.displayMetrics.widthPixels
@@ -78,7 +101,6 @@ object ScreenUtil {
      * 获取屏幕高度（px）
      * 根据屏幕方向返回高度：竖屏时为 heightPixels，横屏时为 widthPixels
      */
-    @JvmStatic
     fun screenHeight(context: Context = BaseApplication.instance.applicationContext): Int {
         return if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
             context.resources.displayMetrics.heightPixels
@@ -91,7 +113,6 @@ object ScreenUtil {
      * 屏幕密度/比值(dpi值)
      * 返回屏幕密度（dpi），即 displayMetrics.densityDpi
      */
-    @JvmStatic
     fun screenDensity(context: Context = BaseApplication.instance.applicationContext): Int {
         return context.resources.displayMetrics.densityDpi
     }
@@ -101,7 +122,6 @@ object ScreenUtil {
      * 当背景颜色较暗（亮度低于0.5）时返回true，需要白色图标
      * 项目minSdk为23,底部导航栏UI修改需要安卓O(26)才开始兼容,如果使用到,执行通过if判断操作,返回false
      */
-    @JvmStatic
     fun shouldUseWhiteSystemBarsForRes(@ColorRes backgroundColor: Int): Boolean {
         return shouldUseWhiteSystemBarsForColor(color(backgroundColor))
     }
@@ -109,7 +129,6 @@ object ScreenUtil {
     /**
      * 根据颜色值(@ColorInt)的亮度判断是否需要使用白色系统状态栏/导航栏图标
      */
-    @JvmStatic
     fun shouldUseWhiteSystemBarsForColor(@ColorInt backgroundColor: Int): Boolean {
         // 使用系统API获取相对亮度（0.0-1.0之间）
         val luminance = calculateLuminance(backgroundColor)
@@ -118,84 +137,114 @@ object ScreenUtil {
     }
 
     /**
-     * 是否具备底部导航栏
-     * 如是扩展函数,view必须是window.decorView
+     * 获取当前 Activity 窗口实际可用宽高(px)
+     * 返回 Pair(widthPx, heightPx)
+     * 注意：返回 Activity 分配到的窗口区域，不是整块物理屏幕；
+     * 适配：全屏、Activity‑Embedding分栏、系统分屏、自由窗口
      */
-    @JvmStatic
-    fun hasNavigationBar(): Boolean {
-        val currentActivity = AppManager.currentActivity()
-        val decorView = currentActivity?.window?.decorView ?: return false
-        val insets = ViewCompat.getRootWindowInsets(decorView) ?: return false
+    fun getCurrentActivityWindowSizePx(activity: FragmentActivity?): Pair<Int, Int> {
+        if (null == activity) return 0 to 0
+        val calculator = WindowMetricsCalculator.getOrCreate()
+        val metrics = calculator.computeCurrentWindowMetrics(activity)
+        val bounds = metrics.bounds
+        return bounds.width() to bounds.height()
+    }
+
+    /**
+     * 获取设备应用可达到的最大窗口宽高(px)
+     * 返回 Pair(widthPx, heightPx)
+     * 折叠屏：展开完整大屏尺寸；普通设备等于全屏；不受分栏/分屏约束
+     * 用于对比判断当前窗口是否被分栏、多窗口压缩
+     */
+    fun getDeviceMaxWindowSizePx(activity: FragmentActivity?): Pair<Int, Int> {
+        if (null == activity) return 0 to 0
+        val calculator = WindowMetricsCalculator.getOrCreate()
+        val maxMetrics = calculator.computeMaximumWindowMetrics(activity)
+        val bounds = maxMetrics.bounds
+        return bounds.width() to bounds.height()
+    }
+
+    /**
+     * 获取当前窗口状态栏顶部遮挡高度
+     * 1) 优先读取 WindowInsets 实时值，会跟随全屏、边缘到边缘、状态栏显隐动态变化
+     * 2) 仅当无 Activity / window 未 attach 拿不到 insets 时，降级使用系统静态默认值兜底
+     * 3) 静态兜底值是设备出厂固定值，不考虑刘海/挖孔；实时inset同样不含 display cutout
+     * 4) onCreate 早期 window 未 attach 时，会降级走静态兜底
+     */
+    fun getStatusBarHeight(activity: FragmentActivity?): Int {
+        val baseStatusBarHeight = getInternalDimensionSize("status_bar_height")
+        return if (null == activity) {
+            baseStatusBarHeight
+        } else {
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            insets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: baseStatusBarHeight
+        }
+    }
+
+    /**
+     * 获取当前窗口底部导航栏遮挡高度
+     * 1) 优先读取 WindowInsets 实时值，沉浸式隐藏导航栏时返回 0
+     * 2) 仅当无 Activity / window 未 attach 拿不到 insets 时，降级使用系统静态默认值兜底
+     * 3) 静态兜底值为竖屏导航栏系统默认尺寸
+     */
+    fun getNavigationBarHeight(activity: FragmentActivity?): Int {
+        val baseNavigationBarHeight = getInternalDimensionSize("navigation_bar_height")
+        return if (null == activity) {
+            baseNavigationBarHeight
+        } else {
+            val insets = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: baseNavigationBarHeight
+        }
+    }
+
+    /**
+     * 拿系统内置 dimen 尺寸 (直接取系统层配置的像素值作为保底措施)
+     * "status_bar_height" → 状态栏高度
+     * "navigation_bar_height" → 竖屏导航栏高度
+     * "navigation_bar_height_landscape" → 横屏导航栏高度
+     */
+    private fun getInternalDimensionSize(key: String): Int {
+        val resourceId = Resources.getSystem().getIdentifier(key, "dimen", "android")
+        if (resourceId <= 0) return 0
+        return try {
+            val context = BaseApplication.instance.applicationContext
+            val systemSize = Resources.getSystem().getDimensionPixelSize(resourceId)
+            val appSize = context.resources.getDimensionPixelSize(resourceId)
+            // 优先取较大值；若系统值更小，则按密度比补偿后四舍五入
+            if (systemSize >= appSize) {
+                systemSize
+            } else {
+                val densityCompensatedSize = appSize * Resources.getSystem().displayMetrics.density / context.resources.displayMetrics.density
+                // 刻意保留 ±0.5f 手写取整，不使用 roundToInt() 因为 roundToInt() 在 -0.5f 时结果为 0，而原版逻辑结果为 -1，必须保持逐 bit 一致以避免兼容性问题
+                (if (densityCompensatedSize >= 0) {
+                    densityCompensatedSize + 0.5f
+                } else {
+                    densityCompensatedSize - 0.5f
+                }).toInt()
+            }
+        } catch (_: Resources.NotFoundException) {
+            0
+        }
+    }
+
+    /**
+     * 当前页面底部导航栏是否正在显示 (沉浸式隐藏导航栏时返回 false,仅适配手机底部导航栏场景)
+     */
+    fun isNavigationBarVisible(activity: FragmentActivity?): Boolean {
+        if (null == activity) return false
+        val insets = ViewCompat.getRootWindowInsets(activity.window.decorView) ?: return false
         return insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom > 0
-    }
-
-    @JvmStatic
-    fun hasNavigationBar(context: Context): Boolean {
-        val appUsableSize = getAppUsableScreenSize(context)
-        val realScreenSize = getRealScreenSize(context)
-        // navigation bar on the right
-        if (appUsableSize.x < realScreenSize.x) return true
-        // navigation bar at the bottom
-        if (appUsableSize.y < realScreenSize.y) return true
-        return false
-    }
-
-    /**
-     * 获取应用实际可用的屏幕尺寸（即扣除状态栏、导航栏等系统栏后的区域）
-     */
-    private fun getAppUsableScreenSize(context: Context): Point {
-        // API 30+：用 WindowMetrics + WindowInsets 计算可用区域（替代 display.getSize()）
-        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val currentMetrics = windowManager?.currentWindowMetrics
-            // 获取当前窗口的整体边界（包含系统栏）
-            val bounds = currentMetrics?.bounds
-            // 获取系统栏（状态栏、导航栏、显示切口）的 insets（遮挡区域）
-            val insets = currentMetrics?.windowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
-            // 从整体边界中减去系统栏尺寸 → 得到应用可用区域（与旧版 getSize() 一致）
-            val usableWidth = bounds?.width().orZero - (insets?.left.orZero + insets?.right.orZero)
-            val usableHeight = bounds?.height().orZero - (insets?.top.orZero + insets?.bottom.orZero)
-            Point(usableWidth, usableHeight)
-        } else {
-            // API 23-29：沿用旧版 getSize()
-            val display = windowManager?.defaultDisplay
-            val size = Point()
-            // 避免 null 导致尺寸为 (0,0) 以外的异常值
-            display?.getSize(size) ?: size.set(0, 0)
-            size
-        }
-    }
-
-    /**
-     * 获取真实屏幕尺寸
-     */
-    private fun getRealScreenSize(context: Context): Point {
-        // API 30：获取真实屏幕最大尺寸（替代 display.getRealSize()）
-        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // 获取最大窗口尺寸的 metrics
-            val maxWindowMetrics = windowManager?.maximumWindowMetrics
-            // 获取当前窗口真实物理尺寸
-            val rect = maxWindowMetrics?.bounds
-            Point(rect?.width().orZero, rect?.height().orZero)
-        } else {
-            // API 23-29：沿用旧版 getRealSize() 获取屏幕真实物理尺寸
-            val display = windowManager?.defaultDisplay
-            val size = Point()
-            // 避免 null 导致尺寸为 (0,0) 以外的异常值
-            display?.getRealSize(size) ?: size.set(0, 0)
-            size
-        }
     }
 
 }
 
 /**
- * 获取顶部刘海高度（整个状态栏 -> 仅支持 Android 9.0+）
- * @return 刘海高度（无刘海或不支持时返回 0）
+ * 获取顶部 DisplayCutout 挖孔/刘海凸出高度，不含基础状态栏高度
+ * 仅 Android 9.0 (P, API28) 及以上可用
+ * @return 顶部刘海凸出部分高度；无挖孔、不支持时返回0
  */
 @RequiresApi(Build.VERSION_CODES.P)
-fun Window.getTopInsetHeight(): Int {
+fun Window.getTopCutoutExtraHeight(): Int {
     // 获取 WindowInsets（可能为 null，需判空）
     val windowInsets = decorView.rootWindowInsets
     val displayCutout = windowInsets?.displayCutout ?: return 0
@@ -274,82 +323,88 @@ fun Window.applyFullScreen() {
 
 /**
  * 委托属性 (为 Window 定义扩展属性，用于保存监听器的持久化引用)
- * 让一个可变属性（var） 可以先声明、后初始化，但编译期强制要求你必须初始化（否则运行时抛异常），且属性的类型是非空类型（无需 ? 声明可为空）
+ * 1) 让一个可变属性（var） 可以先声明、后初始化，但编译期强制要求你必须初始化（否则运行时抛异常）且属性的类型是非空类型（无需 ? 声明可为空）
+ * 2) lateinit var / by Delegates.notNull() 是 Kotlin 提供的避免 ? 写法的语法糖，但是需要引用前必须赋值
+ * 3) Kotlin 扩展属性 带接收者（Window）底层本质是 (static Map<Window, OnLayoutChangeListener>)
+ *    key = 每一个页面各自的 Window 对象；value = 当前 Window 对应的 listener
  */
 private var Window.layoutChangeListener: View.OnLayoutChangeListener by Delegates.notNull()
+
+/**
+ * LayerDrawable 索引约定
+ */
+private const val LAYER_WINDOW_BG = 0   // 原始 windowBackground
+private const val LAYER_NAV_BAR = 1     // 底部导航栏
+private const val LAYER_STATUS_BAR = 2  // 顶部状态栏
 
 /**
  * 针对edge-to-edge后的底部导航栏做的背景颜色适配
  */
 fun Window.setNavigationBarDrawable(@ColorRes navigationBarColor: Int, onWindowInsetsChanged: ((insets: WindowInsetsCompat) -> Unit) = {}) {
-    // 项目MinSdk为23，TargetSdk为36,底部包含背景/UI深浅两部分，API 23-25无法操作图标颜色，系统默认就是白色，故而采用强制指定背景颜色规避这个问题
-    val mNavigationBarColor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) navigationBarColor else R.color.bgBlack
-    // 缓存目标颜色，避免重复获取
-    val targetColor = color(mNavigationBarColor)
-    // 获取样式中的 android:windowBackground 作为底层背景（Activity如果不单独设置style样式，默认采取的是全局背景色）
-    val windowBackground = decorView.background?.let { background ->
-        when (background) {
-            // 纯颜色背景直接使用
-            is ColorDrawable -> background
-            // 图片类背景（如BitmapDrawable、VectorDrawable等）单独处理
-            is BitmapDrawable, is VectorDrawable -> {
-                // 保留图片背景或根据图片主题色动态适配，直接返回图片Drawable，或做其他处理
-                background
-            }
-            // 其他未知类型Drawable默认处理
-            else -> {
-                null
-            }
+    // 获取样式中的 android:windowBackground 作为底层背景（Activity 如果不单独设置 style 样式，默认采取的是全局背景色）
+    val windowBackground = decorView.background?.let { bg ->
+        when (bg) {
+            // 纯颜色背景，图片背景（如BitmapDrawable、VectorDrawable等） / 保留背景或根据图片主题色动态适配，直接返回图片 Drawable，或做其他处理
+            is ColorDrawable, is BitmapDrawable, is VectorDrawable -> bg
+            // 其他未知类型 Drawable 默认处理
+            else -> null
         }
     } ?: color(R.color.appWindowBackground).toDrawable()
+    // 项目 MinSdk 为23，TargetSdk 为36,底部包含背景/UI深浅两部分，API 23-25无法操作图标颜色，系统默认就是白色，故而采用强制指定背景颜色规避这个问题/缓存目标颜色，避免重复获取
+    val navTargetColor = color(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) navigationBarColor else R.color.bgBlack)
     // 创建底部色块 Drawable / 没有则新建
-    val bottomBarDrawable = (decorView.background as? LayerDrawable)?.getDrawable(1) as? NavigationBarDrawable ?: NavigationBarDrawable(targetColor)
-    // 颜色变了才更新，避免无效重绘
-    if (bottomBarDrawable.paint.color != targetColor) {
-        bottomBarDrawable.paint.color = targetColor
-        // 局部重绘，比整体重绘高效
+    val bottomBarDrawable = (decorView.background as? LayerDrawable)?.getDrawable(1) as? NavigationBarDrawable ?: NavigationBarDrawable(navTargetColor)
+    // 颜色变了才更新，避免无效重绘 (局部重绘)
+    if (bottomBarDrawable.paint.color != navTargetColor) {
+        bottomBarDrawable.paint.color = navTargetColor
         bottomBarDrawable.invalidateSelf()
     }
-    // 组合成 LayerDrawable（上层：android:windowBackground，底层：底部色块）
+    // 组合成 LayerDrawable（上层：android:windowBackground 底层：底部色块）
     val combinedDrawable = LayerDrawable(arrayOf(windowBackground, bottomBarDrawable))
     // 设置为 decorView 背景（此时两者会叠加显示）
     val currentBackground = decorView.background
-    // 获取到的背景样式类型需是LayerDrawable
+    // 获取到的背景样式类型需是 LayerDrawable
     if (currentBackground !is LayerDrawable ||
         // 组合长度应是2个
         currentBackground.numberOfLayers != 2 ||
         // 底层背景：只要类型是支持的（颜色/图片），且内容没实质变化，就认为没改 （底层背景不是导航栏，导航栏只关心颜色）
-        currentBackground.getDrawable(0) !is ColorDrawable && currentBackground.getDrawable(0) !is BitmapDrawable && currentBackground.getDrawable(0) !is VectorDrawable ||
+        (currentBackground.getDrawable(LAYER_WINDOW_BG) !is ColorDrawable && currentBackground.getDrawable(LAYER_WINDOW_BG) !is BitmapDrawable && currentBackground.getDrawable(LAYER_WINDOW_BG) !is VectorDrawable) ||
         // 导航栏背景：只判断颜色
-        (currentBackground.getDrawable(1) as? NavigationBarDrawable)?.paint?.color != targetColor
+        (currentBackground.getDrawable(LAYER_NAV_BAR) as? NavigationBarDrawable)?.paint?.color != navTargetColor
     ) {
         decorView.background = combinedDrawable
     }
+    // 尝试移除 layoutChangeListener （此时这个变量保存的是上一次的旧 listener 实例）
+    try {
+        decorView.removeOnLayoutChangeListener(layoutChangeListener)
+    } catch (_: Exception) {
+    }
     /**
-     * 监听视图自身布局边界的变化，当视图的位置（left/top/right/bottom）或尺寸（宽高）发生改变时触发
-     * 视图首次布局完成时。
-     * 视图因父布局调整、屏幕旋转、动态修改尺寸等原因发生布局重绘时。
-     * 调用 requestLayout() 强制重绘后
+     * 监听视图自身布局边界的变化
+     * 1) 当视图的位置（left/top/right/bottom）或尺寸（宽高）发生改变时
+     * 2) 视图首次布局完成时
+     * 3) 视图因父布局调整、屏幕旋转、动态修改尺寸等原因发生布局重绘时
+     * 4) 调用 requestLayout() 强制重绘后
      */
     layoutChangeListener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
         val insets = ViewCompat.getRootWindowInsets(v) ?: return@OnLayoutChangeListener
         val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-        updateNavBar(v, bottomBarDrawable, navBottom)
+        applyNavBar(v, bottomBarDrawable, navBottom)
         onWindowInsetsChanged.invoke(insets)
     }
-    layoutChangeListener.let { decorView.removeOnLayoutChangeListener(it) }
     decorView.addOnLayoutChangeListener(layoutChangeListener)
     /**
-     * 监听系统窗口边界（如状态栏、导航栏、输入法等）对当前视图的影响，当这些系统元素的尺寸或位置变化时触发（如导航栏显示 / 隐藏、输入法弹出 / 收起）
-     * 视图首次附加到窗口时。
-     * 系统栏（状态栏 / 导航栏）显示 / 隐藏或尺寸变化时（如全屏模式切换）。
-     * 输入法弹出 / 收起时。
-     * 调用 ViewCompat.requestApplyInsets(view) 主动请求更新时。
+     * 监听系统窗口边界（如状态栏、导航栏、输入法等）对当前视图的影响，当这些系统元素的尺寸或位置变化时触发
+     * 1) 导航栏显示 / 隐藏、输入法弹出 / 收起
+     * 2) 视图首次附加到窗口时
+     * 3) 系统栏（状态栏 / 导航栏）显示 / 隐藏或尺寸变化时（如全屏模式切换）
+     * 4) 输入法弹出 / 收起时
+     * 5) 调用 ViewCompat.requestApplyInsets(view) 主动请求更新时
      */
     ViewCompat.setOnApplyWindowInsetsListener(decorView, null)
     ViewCompat.setOnApplyWindowInsetsListener(decorView) { v, insets ->
         val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-        updateNavBar(v, bottomBarDrawable, navBottom)
+        applyNavBar(v, bottomBarDrawable, navBottom)
         onWindowInsetsChanged.invoke(insets)
         WindowInsetsCompat.CONSUMED
     }
@@ -358,11 +413,11 @@ fun Window.setNavigationBarDrawable(@ColorRes navigationBarColor: Int, onWindowI
 /**
  * 更新导航栏高度和 padding
  */
-private fun updateNavBar(v: View, bottomBarDrawable: NavigationBarDrawable, navBottom: Int) {
+private fun applyNavBar(v: View, navDrawable: NavigationBarDrawable, navBottom: Int) {
     if (v.paddingBottom != navBottom) {
         v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, navBottom)
     }
-    bottomBarDrawable.updateNavigationBarHeight(navBottom)
+    navDrawable.updateNavigationBarHeight(navBottom)
 }
 
 /**
@@ -436,9 +491,164 @@ fun Window.removeNavigationBarDrawable() {
     }
     // 移除WindowInsets监听器
     ViewCompat.setOnApplyWindowInsetsListener(decorView, null)
-    // 重置decorView背景（避免自定义Drawable残留引用）
-    // 若页面有自己的背景设置，可注释此行，避免覆盖业务背景
-    if (decorView.background is LayerDrawable) {
+    // 重置 decorView 背景（避免自定义 Drawable 残留引用）若页面有自己的背景设置，可注释此行，避免覆盖业务背景
+//    if (decorView.background is LayerDrawable) {
+//        decorView.background = null
+//    }
+    val bg = decorView.background as? LayerDrawable
+    if (bg != null && bg.numberOfLayers == 2 && bg.getDrawable(LAYER_NAV_BAR) is NavigationBarDrawable) {
+        decorView.background = null
+    }
+}
+
+/**
+ * 统一设置顶部状态栏 + 底部导航栏背景颜色（Edge-to-Edge 适配）
+ * @param statusBarColor   顶部状态栏颜色资源，传 null 则不设置
+ * @param navigationBarColor 底部导航栏颜色资源，传 null 则不设置
+ * @param onWindowInsetsChanged Insets 变化回调
+ */
+fun Window.setSystemBarDrawable(@ColorRes statusBarColor: Int, @ColorRes navigationBarColor: Int, onWindowInsetsChanged: ((WindowInsetsCompat) -> Unit) = {}) {
+    // ====== 获取/保留原始 windowBackground ======
+    val windowBackground = decorView.background?.let { bg ->
+        when (bg) {
+            is ColorDrawable, is BitmapDrawable, is VectorDrawable -> bg
+            is LayerDrawable -> bg.getDrawable(LAYER_WINDOW_BG) ?: color(R.color.appWindowBackground).toDrawable()
+            else -> null
+        }
+    } ?: color(R.color.appWindowBackground).toDrawable()
+    // ====== 构建各层 Drawable ======
+    val layers = mutableListOf(windowBackground)
+    // 底部导航栏
+    val navTargetColor = color(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) navigationBarColor else R.color.bgBlack)
+    val navExist = (decorView.background as? LayerDrawable)?.getDrawable(LAYER_NAV_BAR) as? SystemBarDrawable
+    val navDrawable = (navExist ?: SystemBarDrawable(navTargetColor, gravity = Gravity.BOTTOM)).also {
+        if (it.paint.color != navTargetColor) {
+            it.paint.color = navTargetColor
+            it.invalidateSelf()
+        }
+    }
+    layers.add(navDrawable)
+    // 顶部状态栏
+    val statusTargetColor = color(statusBarColor)
+    val statusExist = (decorView.background as? LayerDrawable)?.getDrawable(LAYER_STATUS_BAR) as? SystemBarDrawable
+    val statusDrawable = (statusExist ?: SystemBarDrawable(statusTargetColor, gravity = Gravity.TOP)).also {
+        if (it.paint.color != statusTargetColor) {
+            it.paint.color = statusTargetColor
+            it.invalidateSelf()
+        }
+    }
+    layers.add(statusDrawable)
+    // ====== 仅在结构/颜色变化时替换 background ======
+    val combinedDrawable = LayerDrawable(layers.toTypedArray())
+    val currentBackground = decorView.background
+    if (currentBackground !is LayerDrawable ||
+        currentBackground.numberOfLayers != 3 ||
+        (currentBackground.getDrawable(LAYER_WINDOW_BG) !is ColorDrawable && currentBackground.getDrawable(LAYER_WINDOW_BG) !is BitmapDrawable && currentBackground.getDrawable(LAYER_WINDOW_BG) !is VectorDrawable) ||
+        (currentBackground.getDrawable(LAYER_NAV_BAR) as? SystemBarDrawable)?.paint?.color != navDrawable.paint.color ||
+        (currentBackground.getDrawable(LAYER_STATUS_BAR) as? SystemBarDrawable)?.paint?.color != statusDrawable.paint.color
+    ) {
+        decorView.background = combinedDrawable
+    }
+    // ====== 注册监听器（统一处理 top/bottom insets）======
+    try {
+        decorView.removeOnLayoutChangeListener(layoutChangeListener)
+    } catch (_: Exception) {
+    }
+    layoutChangeListener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+        val insets = ViewCompat.getRootWindowInsets(v) ?: return@OnLayoutChangeListener
+        applyInsets(v, insets, navDrawable, statusDrawable)
+        onWindowInsetsChanged(insets)
+    }
+    decorView.addOnLayoutChangeListener(layoutChangeListener)
+    ViewCompat.setOnApplyWindowInsetsListener(decorView, null)
+    ViewCompat.setOnApplyWindowInsetsListener(decorView) { v, insets ->
+        applyInsets(v, insets, navDrawable, statusDrawable)
+        onWindowInsetsChanged(insets)
+        WindowInsetsCompat.CONSUMED
+    }
+}
+
+/**
+ * 统一应用 insets 到顶部/底部 Drawable 和 padding
+ */
+private fun applyInsets(v: View, insets: WindowInsetsCompat, navDrawable: SystemBarDrawable, statusDrawable: SystemBarDrawable) {
+    val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+    val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+    navDrawable.updateBarHeight(navBottom)
+    statusDrawable.updateBarHeight(statusTop)
+    // padding 需要同时考虑顶部和底部
+    if (v.paddingTop != statusTop || v.paddingBottom != navBottom) {
+        v.setPadding(v.paddingLeft, statusTop, v.paddingRight, navBottom)
+    }
+}
+
+/**
+ * 系统栏绘制工具，统一处理状态栏/导航栏背景绘制
+ * 支持动态更新高度，适配 Edge-to-Edge、屏幕旋转、折叠屏等场景
+ */
+class SystemBarDrawable(@ColorInt backgroundColor: Int, private var barHeight: Int = 0, private val gravity: Int = Gravity.BOTTOM) : Drawable() {
+    val paint = Paint().apply {
+        color = backgroundColor
+        isAntiAlias = true
+        style = Paint.Style.FILL
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (bounds.isEmpty || barHeight <= 0) return
+        val rect = when (gravity) {
+            Gravity.TOP -> RectF(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), (bounds.top + barHeight).coerceAtMost(bounds.bottom).toFloat())
+            else -> RectF(bounds.left.toFloat(), (bounds.bottom - barHeight).coerceAtLeast(bounds.top).toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
+        }
+        canvas.drawRect(rect, paint)
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        invalidateSelf()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int {
+        return PixelFormat.TRANSLUCENT
+    }
+
+    override fun setAlpha(alpha: Int) {
+        val adjusted = alpha.coerceIn(0, 255)
+        if (paint.alpha != adjusted) {
+            paint.alpha = adjusted
+            invalidateSelf()
+        }
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    fun updateBarHeight(height: Int) {
+        val valid = max(0, height)
+        if (barHeight != valid) {
+            barHeight = valid
+            callback?.invalidateDrawable(this)
+        }
+    }
+}
+
+/**
+ * 释放所有系统栏相关资源
+ */
+fun Window.removeSystemBarDrawable() {
+    try {
+        decorView.removeOnLayoutChangeListener(layoutChangeListener)
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(decorView, null)
+//    if (decorView.background is LayerDrawable) {
+//        decorView.background = null
+//    }
+    val bg = decorView.background as? LayerDrawable
+    if (bg != null && bg.numberOfLayers == 3 && bg.getDrawable(LAYER_NAV_BAR) is SystemBarDrawable && bg.getDrawable(LAYER_STATUS_BAR) is SystemBarDrawable) {
         decorView.background = null
     }
 }
@@ -459,12 +669,12 @@ fun Window.setNavigationBarLightMode(isLight: Boolean, force: Boolean = false) {
     // 相同模式且不强制，直接跳过（避免重复触发重绘）
     if (!force && currentIsLight == isLight) return
     // 低版本固定白色
-    val mIsLight = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) isLight else false
+    val isLightTheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) isLight else false
     // 开始执行导航栏图标切换
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         // Android 11+ 推荐接口
         insetsController?.apply {
-            if (mIsLight) {
+            if (isLightTheme) {
                 // 浅色模式（黑色图标）
                 setSystemBarsAppearance(WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
             } else {
@@ -474,7 +684,7 @@ fun Window.setNavigationBarLightMode(isLight: Boolean, force: Boolean = false) {
         }
     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         // Android 10 兼容接口
-        decorView.systemUiVisibility = if (mIsLight) {
+        decorView.systemUiVisibility = if (isLightTheme) {
             decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         } else {
             decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()

@@ -5,10 +5,11 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
-import com.example.common.utils.builder.shortToast
+import com.example.common.utils.builder.toast
+import com.example.framework.utils.function.overrideTransition
+import com.example.framework.utils.function.safeSetRequestedOrientation
 import com.example.thirdparty.R
-import com.example.thirdparty.utils.wechat.WXManager
-import com.tencent.mm.opensdk.constants.ConstantsAPI
+import com.example.thirdparty.wechat.WXManager
 import com.tencent.mm.opensdk.modelbase.BaseReq
 import com.tencent.mm.opensdk.modelbase.BaseResp
 import com.tencent.mm.opensdk.openapi.IWXAPIEventHandler
@@ -34,13 +35,9 @@ class WXEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 禁用过渡动画
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         // 强制竖屏（统一适配，避免横屏回调异常）
-        requestedOrientation = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.O) {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        safeSetRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         // 处理微信回调Intent
         wxApi?.handleIntent(intent, this)
 //        finish()
@@ -56,7 +53,7 @@ class WXEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
     override fun finish() {
         super.finish()
         // 关闭时也禁用动画，避免闪屏
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
     }
 
     override fun onReq(req: BaseReq?) {
@@ -71,11 +68,11 @@ class WXEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
             // 处理业务逻辑：比如分享成功/失败、登录授权结果等
             when (it.errCode) {
                 // 操作成功（如分享成功、登录授权成功）
-                BaseResp.ErrCode.ERR_OK -> R.string.shareSuccess.shortToast()
+                BaseResp.ErrCode.ERR_OK -> R.string.shareSuccess.toast()
                 // 用户取消操作
-                BaseResp.ErrCode.ERR_USER_CANCEL -> R.string.shareCancel.shortToast()
+                BaseResp.ErrCode.ERR_USER_CANCEL -> R.string.shareCancel.toast()
                 // 操作失败，it.errStr 是失败原因
-                else -> R.string.shareFailure.shortToast()
+                else -> R.string.shareFailure.toast()
             }
         }
         // 处理完回调结果后，再关闭Activity

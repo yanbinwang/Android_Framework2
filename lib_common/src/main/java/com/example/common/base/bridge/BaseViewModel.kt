@@ -33,12 +33,11 @@ import com.example.common.widget.xrecyclerview.refresh.getPullAnimDuration
 import com.example.framework.utils.function.value.orTrue
 import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.view.fade
-import com.example.framework.utils.logWTF
+import com.example.framework.utils.logA
 import com.scwang.smart.refresh.layout.SmartRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
@@ -50,9 +49,9 @@ import kotlin.reflect.KProperty
 
 /**
  * Created by WangYanBin on 2020/6/3.
- * 所有ViewModel的基类，将本该属于BaseActivity的部分逻辑和操作View的相关方法放入该类实现
- * 注入BaseView，LifecycleOwner，开发的时候可以随时存取和调用基类Activity的基础控件和方法
- * LifecycleObserver-->观察宿主的生命周期
+ * 1) 所有 ViewModel 的基类，将本该属于 BaseActivity 的部分逻辑和操作 View 的相关方法放入该类实现
+ * 2) 注入 BaseView，LifecycleOwner，开发的时候可以随时存取和调用基类 Activity 的基础控件和方法
+ * LifecycleObserver -> 观察宿主的生命周期
  * public class VideoPlayer {
  *     private final LifecycleOwner lifecycleOwner;
  *     private String videoUrl;
@@ -110,7 +109,7 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
     // 基础引用
     private var weakActivity: WeakReference<FragmentActivity?>? = null // 引用的activity
     private var weakView: WeakReference<BaseView?>? = null // 基础UI操作
-    // 部分view的操作交予viewmodel去操作，不必让activity去操作
+    // 部分 view 的操作交予 ViewModel 去操作，不必让 activity 去操作
     private var weakEmpty: WeakReference<EmptyLayout?>? = null // 遮罩UI
     private var weakRecycler: WeakReference<XRecyclerView?>? = null // 列表UI
     private var weakRefresh: WeakReference<SmartRefreshLayout?>? = null // 刷新控件
@@ -129,10 +128,10 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
     protected val mRefresh get() = weakRefresh?.get()
     protected val mLifecycleOwner get() = weakLifecycleOwner?.get()
     protected val mClassName get() = javaClass.simpleName.lowercase(Locale.getDefault())
-    // 弹框/获取权限/协程管理类/viewmodel命名
+    // 弹框/获取权限/协程管理类/ViewModel命名
     protected val mDialog by lazy { mActivity?.let { AppDialog(it) } }
     protected val mPermission by lazy { mActivity?.let { PermissionHelper(it) } }
-    protected val mJobManager by lazy { JobManager(mLifecycleOwner) }
+    protected val mJobManager by lazy { mLifecycleOwner?.let { JobManager(it) } }
 
     // <editor-fold defaultstate="collapsed" desc="构造和内部方法">
     fun initialize(activity: FragmentActivity?, view: BaseView?) {
@@ -156,7 +155,7 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
             // 传入 BaseTitleActivity 中写好的容器 viewGroup
             is FrameLayout -> {
                 tempEmpty = view.getEmptyLayout(1)
-                tempEmpty?.setWindows(true)
+                tempEmpty?.setFullScreenOffset(true)
             }
             // 界面上绘制好empty
             is EmptyLayout -> {
@@ -264,14 +263,14 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
         mEmpty?.loading()
     }
 
-    fun empty(resId: Int? = null, text: String? = null, refreshText: String? = null, width: Int? = null, height: Int? = null) {
+    fun empty(resId: Int? = null, text: String? = null, refreshText: String? = null, iconWidth: Int? = null, iconHeight: Int? = null) {
         finishRefreshing()
-        mEmpty?.empty(resId, text, refreshText, width, height)
+        mEmpty?.empty(resId, text, refreshText, iconWidth, iconHeight)
     }
 
-    fun error(resId: Int? = null, text: String? = null, refreshText: String? = null, width: Int? = null, height: Int? = null) {
+    fun error(resId: Int? = null, text: String? = null, refreshText: String? = null, iconWidth: Int? = null, iconHeight: Int? = null) {
         finishRefreshing()
-        mEmpty?.error(resId, text, refreshText, width, height)
+        mEmpty?.error(resId, text, refreshText, iconWidth, iconHeight)
     }
 
     /**
@@ -303,8 +302,8 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
     protected fun Job.manageJob(key: String? = null) {
         val methodName = object {}.javaClass.enclosingMethod?.name ?: "unknown"
         val mJobKey = "${mClassName}::${if (!key.isNullOrEmpty()) key else methodName}"
-        mJobKey.logWTF("manageJob")
-        mJobManager.manageJob(this, mJobKey)
+        mJobKey.logA("manageJob")
+        mJobManager?.manageJob(this, mJobKey)
     }
 
     override fun onCleared() {
@@ -366,17 +365,35 @@ abstract class BaseViewModel : ViewModel(), DefaultLifecycleObserver {
 
 }
 
+/**
+ * ViewModel 协程启动扩展，基于 [viewModelScope.launch]
+ * 页面销毁时 viewModelScope 会自动取消，避免内存泄漏
+ * @param context 额外协程上下文，默认 [EmptyCoroutineContext]
+ * @param start 协程启动模式，默认 [CoroutineStart.DEFAULT]
+ * @param block 协程执行体
+ */
 fun ViewModel.launch(
     context: CoroutineContext = EmptyCoroutineContext,
     start: CoroutineStart = CoroutineStart.DEFAULT,
     block: suspend CoroutineScope.() -> Unit
 ) = viewModelScope.launch(context, start, block)
 
-fun <T> ViewModel.async(
-    context: CoroutineContext = EmptyCoroutineContext,
-    start: CoroutineStart = CoroutineStart.DEFAULT,
-    block: suspend CoroutineScope.() -> T
-) = viewModelScope.async(context, start, block)
+///**
+// * 1) launch：用来启动根任务，在 ViewModel 成员函数直接调用，开启一条任务流，用 viewModelScope 是合理的
+// * 2) ViewModel.async：非常容易被不小心在任意 ViewModel 成员函数里调用，生成的 Deferred 永远绑定 viewModelScope 一旦把它抽到私有函数（像 `getUnreadAsync`）后续在 `coroutineScope{}` 内部调用这个成员函数，async 依然挂靠 viewModelScope，脱离局部结构化域，造成任务取消不一致的隐形 bug
+// * 3) async 本质是子任务并行工具，async 不应该固定死绑定 viewModelScope。async 应该属于当前所在的局部 scope（`coroutineScope/supervisorScope`）在哪里并行就属于哪里。而 `launch` 在 ViewModdel 这里是根协程入口，固定 viewModelScope 是合理的
+// *  launch {
+// *     flow {
+// *         // 如希望其中一个接口失败，其他接口继续跑完，不全部取消的时候换成 `supervisorScope`
+// *         coroutineScope {}
+// *     }
+// *  }
+// */
+//fun <T> ViewModel.async(
+//    context: CoroutineContext = EmptyCoroutineContext,
+//    start: CoroutineStart = CoroutineStart.DEFAULT,
+//    block: suspend CoroutineScope.() -> T
+//) = viewModelScope.async(context, start, block)
 
 /**
  * viewModel委托类

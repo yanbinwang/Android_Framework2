@@ -8,9 +8,11 @@ import androidx.appcompat.app.AppCompatActivity
 import com.example.common.event.EventCode.EVENT_PAY_CANCEL
 import com.example.common.event.EventCode.EVENT_PAY_FAILURE
 import com.example.common.event.EventCode.EVENT_PAY_SUCCESS
-import com.example.common.utils.builder.shortToast
+import com.example.common.utils.builder.toast
+import com.example.framework.utils.function.overrideTransition
+import com.example.framework.utils.function.safeSetRequestedOrientation
 import com.example.thirdparty.R
-import com.example.thirdparty.utils.wechat.WXManager
+import com.example.thirdparty.wechat.WXManager
 import com.tencent.mm.opensdk.modelbase.BaseReq
 import com.tencent.mm.opensdk.modelbase.BaseResp
 import com.tencent.mm.opensdk.openapi.IWXAPIEventHandler
@@ -35,18 +37,14 @@ class WXPayEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
-        requestedOrientation = if (Build.VERSION.SDK_INT == Build.VERSION_CODES.O) {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        safeSetRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         wxApi?.handleIntent(intent, this)
     }
 
     override fun finish() {
         super.finish()
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -77,7 +75,7 @@ class WXPayEntryActivity : AppCompatActivity(), IWXAPIEventHandler {
      * 统一处理
      */
     private fun results(resId: Int, type: Int = -1) {
-        resId.shortToast()
+        resId.toast()
         when (type) {
             0 -> EVENT_PAY_SUCCESS.post()
             1 -> EVENT_PAY_CANCEL.post()

@@ -13,7 +13,9 @@ import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
 import android.view.animation.AnimationSet
 import android.view.animation.AnimationUtils
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.Interpolator
+import android.view.animation.OvershootInterpolator
 import android.view.animation.ScaleAnimation
 import android.view.animation.TranslateAnimation
 import android.widget.TextView
@@ -30,38 +32,36 @@ import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 /**
- * 弹性进入
+ * 多段缩放+淡入动画
  */
-fun Context.elasticIn(): AnimationSet {
-    return AnimationSet(this, null).apply {
-        val alpha = AlphaAnimation(0.0f, 1.0f)
-        alpha.duration = 90
-        val scale1 = ScaleAnimation(0.8f, 1.05f, 0.8f, 1.05f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f)
-        scale1.duration = 135
-        val scale2 = ScaleAnimation(1.05f, 0.95f, 1.05f, 0.95f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f)
-        scale2.duration = 105
-        scale2.startOffset = 135
-        val scale3 = ScaleAnimation(0.95f, 1f, 0.95f, 1.0f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f)
-        scale3.duration = 60
-        scale3.startOffset = 240
-        addAnimation(alpha)
-        addAnimation(scale1)
-        addAnimation(scale2)
-        addAnimation(scale3)
-    }
-}
-
-/**
- * 弹性退出
- */
-fun Context.elasticOut(): AnimationSet {
-    return AnimationSet(this, null).apply {
-        val alpha = AlphaAnimation(1.0f, 0.0f)
-        alpha.duration = 150
-        val scale = ScaleAnimation(1.0f, 0.6f, 1.0f, 0.6f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f)
-        scale.duration = 150
-        addAnimation(alpha)
-        addAnimation(scale)
+fun bounceFadeIn(): AnimationSet {
+    // true 表示共享同一个 interpolator
+    return AnimationSet(true).apply {
+        // 透明度：快速显现，避免缩放初期视觉空洞
+        addAnimation(AlphaAnimation(0f, 1f).apply {
+            duration = 120L
+            interpolator = DecelerateInterpolator(1.5f)
+        })
+        // 放大过冲：从缩小状态弹出到略大于目标尺寸
+        val overshootExpand = ScaleAnimation(0.8f, 1.05f, 0.8f, 1.05f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f).apply {
+            duration = 150L
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        // 回弹收缩：从过冲峰值回落至略小于目标尺寸
+        val reboundContract = ScaleAnimation(1.05f, 0.95f, 1.05f, 0.95f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f).apply {
+            duration = 120L
+            startOffset = 150L
+            interpolator = DecelerateInterpolator(1.2f)
+        }
+        // 归位稳定：从微缩状态回到精确目标尺寸，带极微小二次过冲
+        val settleToFinal = ScaleAnimation(0.95f, 1f, 0.95f, 1f, Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f).apply {
+            duration = 80L
+            startOffset = 270L
+            interpolator = OvershootInterpolator(0.5f)
+        }
+        addAnimation(overshootExpand)
+        addAnimation(reboundContract)
+        addAnimation(settleToFinal)
     }
 }
 
@@ -91,9 +91,7 @@ private fun createBottomSlideOutAnimation(duration: Long = 300L): Animation {
  * 创建垂直方向平移动画（基于父布局）
  */
 private fun createVerticalTranslateAnimation(fromYDelta: Float, toYDelta: Float, duration: Long = 300): Animation {
-    return TranslateAnimation(Animation.RELATIVE_TO_PARENT, 0f, Animation.RELATIVE_TO_PARENT, 0f, Animation.RELATIVE_TO_PARENT, fromYDelta, Animation.RELATIVE_TO_PARENT, toYDelta).apply {
-        this.duration = duration
-    }
+    return TranslateAnimation(Animation.RELATIVE_TO_PARENT, 0f, Animation.RELATIVE_TO_PARENT, 0f, Animation.RELATIVE_TO_PARENT, fromYDelta, Animation.RELATIVE_TO_PARENT, toYDelta).also { it.duration = duration }
 }
 
 /**
@@ -104,18 +102,18 @@ fun Context.loadAnimation(id: Int, onEnd: (animation: Animation?) -> Unit = {}, 
 }
 
 /**
- * 针对Animation添加扩展
+ * 针对 Animation 添加扩展
  * 1) Animator 系列（有 KTX 扩展 , 支持anim.doOnStart {} anim.doOnEnd {}）
  * ValueAnimator / ObjectAnimator / ViewPropertyAnimator
  *
  * 2) Animation 系列 (旧视图动画，不支持)
  * AlphaAnimation / ScaleAnimation / TranslateAnimation / RotateAnimation / AnimationSet
  *
- * 3) Animation 只有 setListener，没有 addListener , 连续执行anim.doOnStart { } / anim.doOnEnd   { } 后面会覆盖前面
+ * 3) Animation 只有 setListener，没有 addListener , 连续执行 anim.doOnStart {} / anim.doOnEnd {} 后面会覆盖前面
  * val alpha = AlphaAnimation(0f, 1f)
  * alpha.duration = 300
  * // 一次设置 start + end
- * alpha.addAnimationListener(
+ * alpha.addListener(
  *     onStart = {
  *         // 动画开始
  *     },
@@ -172,13 +170,11 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
     private var interpolator: Interpolator = AccelerateDecelerateInterpolator()
     private val animatorList = mutableListOf<Animator>()
 
-    /**
-     * 设置动画插值器（支持链式调用）
-     * @param interpolator 动画速率插值器，如 [OvershootInterpolator]
-     */
-    fun withInterpolator(interpolator: Interpolator): ViewAnimator {
-        this.interpolator = interpolator
-        return this
+    companion object {
+        private val NUMBER_FORMAT = DecimalFormat("0.00").apply {
+            decimalFormatSymbols = DecimalFormatSymbols(Locale.US)
+            roundingMode = RoundingMode.HALF_UP
+        }
     }
 
     /**
@@ -190,12 +186,8 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
     fun animateTextNumber(start: Double, end: Double, suffix: String): ViewAnimator {
         // view !is TextView 已经包含了 view == null 的情况（因为 null 不属于任何非空类型）
         if (view !is TextView) return this
-        val df = DecimalFormat("0.00").apply {
-            decimalFormatSymbols = DecimalFormatSymbols(Locale.US)
-            roundingMode = RoundingMode.HALF_UP
-        }
         return createAnimator(start.toSafeFloat(), end.toSafeFloat()) { value ->
-            view.text = "${df.format(value)}$suffix"
+            view.text = "${NUMBER_FORMAT.format(value)}$suffix"
         }
     }
 
@@ -213,7 +205,6 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
      * 文本颜色渐变动画（字符串 / ColorInt）
      */
     fun animateTextColor(start: String, end: String): ViewAnimator {
-        if (view !is TextView) return this
         return animateTextColor(start.toColorInt(), end.toColorInt())
     }
 
@@ -233,7 +224,6 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
      * 背景颜色渐变动画（字符串 / ColorInt）
      */
     fun animateBackgroundColor(start: String, end: String): ViewAnimator {
-        if (view == null) return this
         return animateBackgroundColor(start.toColorInt(), end.toColorInt())
     }
 
@@ -254,7 +244,9 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
      */
     fun animateHeight(start: Int, end: Int): ViewAnimator {
         return createAnimator(start.toSafeFloat(), end.toSafeFloat()) { value ->
-            view?.layoutParams?.apply { height = value.toSafeInt() }?.let { view.layoutParams = it }
+            view?.layoutParams?.apply {
+                height = value.toSafeInt()
+            }?.let { view.layoutParams = it }
         }
     }
 
@@ -263,7 +255,9 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
      */
     fun animateWidth(start: Int, end: Int): ViewAnimator {
         return createAnimator(start.toSafeFloat(), end.toSafeFloat()) { value ->
-            view?.layoutParams?.apply { width = value.toSafeInt() }?.let { view.layoutParams = it }
+            view?.layoutParams?.apply {
+                width = value.toSafeInt()
+            }?.let { view.layoutParams = it }
         }
     }
 
@@ -327,14 +321,48 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
     }
 
     /**
+     * 设置动画插值器（支持链式调用）
+     * @param interpolator 动画速率插值器，如 [OvershootInterpolator]
+     */
+    fun withInterpolator(interpolator: Interpolator): ViewAnimator {
+        this.interpolator = interpolator
+        return this
+    }
+
+    /**
+     * 清空待执行动画列表，用于复用 ViewAnimator 实例场景，清除上一轮残留 Animator
+     * ViewAnimator(tv, 500)
+     *     .clear() // 主动清掉历史动画
+     *     .animateScale(1f, 2f)
+     *     .animateTextColor(0xFF000000, 0xFFFF0000)
+     *     .start()
+     */
+    fun clear(): ViewAnimator {
+        // 取消列表内待执行、还未打包进 AnimatorSet 的动画
+        animatorList.forEach { it.cancel() }
+        animatorList.clear()
+        // 优先处理本工具类挂载在 tag 上正在运行的 AnimatorSet
+        (view?.tag as? AnimatorSet)?.apply {
+            cancel()
+            removeAllListeners()
+        }
+        // 清空 tag 引用，释放 AnimatorSet
+        view?.tag = null
+        // 取消 View 上其他体系动画（补间、ViewPropertyAnimator）
+        view?.cancelAnim()
+        return this
+    }
+
+    /**
      * 开始执行动画
      */
     fun start(onStart: () -> Unit = {}, onEnd: () -> Unit = {}) {
+        if (view == null) return
         if (millisecond == 0L) {
             onEnd()
             return
         }
-        (view?.tag as? AnimatorSet)?.apply {
+        (view.tag as? AnimatorSet)?.apply {
             removeAllListeners()
             cancel()
         }
@@ -345,7 +373,7 @@ class ViewAnimator(private val view: View?, private val millisecond: Long) {
             doOnStart { onStart() }
             doOnEnd { onEnd() }
         }
-        view?.tag = animSet
+        view.tag = animSet
         animSet.start()
     }
 

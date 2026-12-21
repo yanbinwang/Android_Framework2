@@ -12,6 +12,8 @@ import com.example.common.config.RouterPath
 import com.example.common.utils.manager.AppManager
 import com.example.framework.utils.function.getIntent
 import com.example.framework.utils.function.intentString
+import com.example.framework.utils.function.overrideTransition
+import com.example.framework.utils.function.safeSetRequestedOrientation
 import com.example.home.R
 import com.therouter.router.Route
 import kotlinx.coroutines.Job
@@ -34,7 +36,7 @@ class LinkActivity : BaseActivity<Nothing>() {
         // push信息用的intent
         @JvmStatic
         fun byPush(context: Context, vararg pairs: Pair<String, Any?>): Intent {
-            (context as? BaseActivity<*>)?.overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+//            (context as? BaseActivity<*>)?.overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
             isAnyActivityStarting = true
             return context.getIntent(LinkActivity::class.java, Extra.SOURCE to "push", *pairs)
         }
@@ -42,22 +44,21 @@ class LinkActivity : BaseActivity<Nothing>() {
         // 正常启动
         @JvmStatic
         fun start(context: Context, vararg pairs: Pair<String, Any?>) {
-            (context as? BaseActivity<*>)?.overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+            isAnyActivityStarting = true
             context.startActivity(LinkActivity::class.java, Extra.SOURCE to "normal", *pairs)
+            (context as? BaseActivity<*>)?.overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         }
     }
+
+    override fun isIgnoreMultiWindowKillEnabled() = true
 
     override fun isBindingEnabled() = false
 
     override fun initView(savedInstanceState: Bundle?) {
         super.initView(savedInstanceState)
         // 需写在setContentView之前,故而关闭isBindingEnabled,避免造成闪屏
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
-        requestedOrientation = if (Build.VERSION.SDK_INT == 26) {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
+        safeSetRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
 //        // 預留3s的關閉時間
 //        setTimeOut()
         // 處理推送透傳信息
@@ -65,8 +66,8 @@ class LinkActivity : BaseActivity<Nothing>() {
     }
 
     override fun finish() {
-        overridePendingTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
         super.finish()
+        overrideTransition(R.anim.set_alpha_none, R.anim.set_alpha_none)
     }
 
     private fun onLink() {

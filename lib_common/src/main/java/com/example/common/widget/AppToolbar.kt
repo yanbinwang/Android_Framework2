@@ -3,6 +3,7 @@ package com.example.common.widget
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.text.InputFilter
+import android.text.Spannable
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
@@ -13,14 +14,15 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
+import androidx.annotation.IntDef
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import com.example.common.R
+import com.example.common.utils.function.applyTextStyle
 import com.example.common.utils.function.getStatusBarHeight
 import com.example.common.utils.function.pt
-import com.example.common.utils.function.applyTextStyle
 import com.example.common.utils.function.tintWithMutate
 import com.example.framework.utils.function.color
 import com.example.framework.utils.function.doOnDestroy
@@ -36,9 +38,11 @@ import com.example.framework.utils.function.view.endToEndOf
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.padding
 import com.example.framework.utils.function.view.setResource
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.size
 import com.example.framework.utils.function.view.startToEndOf
 import com.example.framework.utils.function.view.startToStartOf
+import com.example.framework.utils.function.view.string
 import com.example.framework.utils.function.view.textSize
 import com.example.framework.utils.function.view.tint
 import com.example.framework.utils.function.view.topToTopOf
@@ -47,7 +51,7 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 仿系统Toolbar自定义头
+ * 仿系统 Toolbar 自定义头
  */
 class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) : BaseViewGroup(context, attrs, defStyleAttr) {
     private var activity: WeakReference<FragmentActivity>? = null
@@ -56,16 +60,28 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     companion object {
         // 标题
-        const val KEY_TITLE_TEXT = "title_text"      // 标题文本
-        const val KEY_TITLE_SHADOW = "title_shadow"  // 标题阴影线
+        const val KEY_TITLE_TEXT = "title_text" // 标题文本
+        const val KEY_TITLE_SHADOW = "title_shadow" // 标题阴影线
         // 左侧按钮
-        const val KEY_LEFT_ICON = "left_icon"        // 左侧图标按钮
-        const val KEY_LEFT_TEXT = "left_text"        // 左侧文本按钮
+        const val KEY_LEFT_ICON = "left_icon" // 左侧图标按钮
+        const val KEY_LEFT_TEXT = "left_text" // 左侧文本按钮
         const val KEY_LEFT_CUSTOM_VIEW = "left_custom_view" // 左侧自定义视图（任意 View 类型）
         // 右侧按钮
-        const val KEY_RIGHT_ICON = "right_icon"      // 右侧图标按钮
-        const val KEY_RIGHT_TEXT = "right_text"      // 右侧文本按钮
+        const val KEY_RIGHT_ICON = "right_icon" // 右侧图标按钮
+        const val KEY_RIGHT_TEXT = "right_text" // 右侧文本按钮
         const val KEY_RIGHT_CUSTOM_VIEW = "right_custom_view" // 右侧自定义视图（任意 View 类型）
+        // 标题在 Toolbar 的对齐
+        const val TITLE_ALIGNMENT_START = 0 // 靠左
+        const val TITLE_ALIGNMENT_CENTER = 1 // 居中（默认）
+        @IntDef(TITLE_ALIGNMENT_START, TITLE_ALIGNMENT_CENTER)
+        @Retention(AnnotationRetention.SOURCE)
+        annotation class TitleAlignment
+        // 按钮内部 Drawable 相对文字的对齐
+        const val BUTTON_CONTENT_ALIGNMENT_START = 0 // 靠左
+        const val BUTTON_CONTENT_ALIGNMENT_END = 1 // 靠右
+        @IntDef(BUTTON_CONTENT_ALIGNMENT_START, BUTTON_CONTENT_ALIGNMENT_END)
+        @Retention(AnnotationRetention.SOURCE)
+        annotation class ButtonContentAlignment
     }
 
     /**
@@ -89,7 +105,7 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
             is FragmentActivity -> host
             // AndroidX Fragment
             is Fragment -> host.requireActivity()
-            // 旧系统Fragment
+            // 旧系统 Fragment
             is android.app.Fragment -> throw RuntimeException("android.app.Fragment is deprecated and not supported!")
             // 不认识的类型
             else -> throw IllegalArgumentException("Unsupported host type: ${host::class.java.name}")
@@ -117,33 +133,56 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     /**
      * 默认二级页面标题配置
-     * @title -> 标题
-     * @titleColor -> 标题字体颜色
-     * @resId -> 返回按钮样式
-     * @tintColor -> 返回按钮覆盖色
-     * @bgColor ->背景颜色
-     * @hasShade -> 标题底部是否带阴影
-     * @onBack -> 默认左侧返回
+     * @param title -> 标题
+     * @param titleColor -> 标题字体颜色
+     * @param resId -> 返回按钮样式
+     * @param tintColor -> 返回按钮覆盖色
+     * @param bgColor ->背景颜色
+     * @param hasShade -> 标题底部是否带阴影
+     * @param showBackButton -> 是否显示左侧返回按钮，默认为 true
+     * @param alignment -> 默认标题位置
+     * @param onBack -> 默认左侧返回
      */
-    fun setCustomTitle(title: String? = null, @ColorRes titleColor: Int = R.color.textPrimary, @DrawableRes resId: Int = R.mipmap.ic_btn_back, @ColorRes tintColor: Int = -1, @ColorRes bgColor: Int = R.color.bgToolbar, hasShade: Boolean = false, onBack: () -> Unit = { finishHost() }): AppToolbar {
+    fun setCustomTitle(title: Any? = null, @ColorRes titleColor: Int = R.color.textPrimary, @DrawableRes resId: Int = R.mipmap.ic_btn_back, @ColorRes tintColor: Int = -1, @ColorRes bgColor: Int = R.color.bgToolbar, hasShade: Boolean = false, showBackButton: Boolean = true, @TitleAlignment alignment: Int = TITLE_ALIGNMENT_CENTER, onBack: () -> Unit = { finishHost() }): AppToolbar {
+        // 设置返回按钮
+        if (showBackButton) setLeftButton(resId, tintColor, onBack = onBack)
         // 设置标题
-        if (!title.isNullOrEmpty()) {
+        if (null != title) {
             createOrUpdateView<TextView>(KEY_TITLE_TEXT, {
                 TextView(context).also {
-                    it.applyTextStyle(title, titleColor)
-                    it.textSize(R.dimen.textSize18)
-                    it.bold(true)
+                    if (title !is Spannable) {
+                        it.textSize(R.dimen.textSize18)
+                        it.bold(true)
+                    }
                     it.size(WRAP_CONTENT, 44.pt)
-                    it.gravity = Gravity.CENTER
+                    it.gravity = when (alignment) {
+                        TITLE_ALIGNMENT_START -> Gravity.CENTER_VERTICAL or Gravity.START
+                        else -> Gravity.CENTER
+                    }
                     it.filters = arrayOf(InputFilter.LengthFilter(10))
                     it.ellipsize = TextUtils.TruncateAt.END
                 }
             }, {
-                center(it)
-            })
+                if (alignment == TITLE_ALIGNMENT_START) {
+                    if (showBackButton) {
+                        findIdByKey(KEY_LEFT_ICON)?.let { leftViewId ->
+                            startToEndOf(it, leftViewId)
+                        }
+                    } else {
+                        startToStartOf(it)
+                    }
+                    centerVertically(it)
+                } else {
+                    center(it)
+                }
+            }).apply {
+                when(title) {
+                    is Int -> applyTextStyle(string(title), titleColor)
+                    is String -> applyTextStyle(title, titleColor)
+                    is Spannable -> applySpannable(title)
+                }
+            }
         }
-        // 设置返回后按钮
-        setLeftButton(resId, tintColor, onBack = onBack)
         // 设置背景色
         rootView.setBackgroundColor(context.color(bgColor))
         // 设置阴影
@@ -151,8 +190,8 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
         return this
     }
 
-    fun setTitle(title: String, @ColorRes titleColor: Int = R.color.textPrimary, @ColorRes bgColor: Int = R.color.bgToolbar, hasShade: Boolean = false, onBack: () -> Unit = { finishHost() }): AppToolbar {
-        setCustomTitle(title, titleColor, bgColor = bgColor, hasShade = hasShade, onBack = onBack)
+    fun setTitle(title: Any, @ColorRes titleColor: Int = R.color.textPrimary, @ColorRes bgColor: Int = R.color.bgToolbar, hasShade: Boolean = false, @TitleAlignment alignment: Int = TITLE_ALIGNMENT_CENTER, onBack: () -> Unit = { finishHost() }): AppToolbar {
+        setCustomTitle(title, titleColor, bgColor = bgColor, hasShade = hasShade, alignment = alignment, onBack = onBack)
         return this
     }
 
@@ -165,11 +204,11 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
     }
 
     /**
-     * 1) xml中绘制AppToolbar
-     * 2) 页面调用bind()方法传入activity实现绑定后，调取该方法
+     * 1) xml 中绘制 AppToolbar
+     * 2) 页面调用 bind() 方法传入 Activity 实现绑定后，调取该方法
      */
-    fun setTransparent(title: String, @ColorRes titleColor: Int = R.color.textPrimary, onBack: () -> Unit = { finishHost() }): AppToolbar {
-        return setTitle(title, titleColor, R.color.bgTransparent, onBack = onBack)
+    fun setTransparent(title: Any, @ColorRes titleColor: Int = R.color.textPrimary, @TitleAlignment alignment: Int = TITLE_ALIGNMENT_CENTER, onBack: () -> Unit = { finishHost() }): AppToolbar {
+        return setTitle(title, titleColor, R.color.bgTransparent, alignment = alignment, onBack = onBack)
     }
 
     fun setSecondaryTransparent(@DrawableRes resId: Int = R.mipmap.ic_btn_back, @ColorRes tintColor: Int = -1, onBack: () -> Unit = { finishHost() }): AppToolbar {
@@ -178,9 +217,9 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     /**
      * 设置左/右侧按钮图片资源
-     * @resId -> 图片
-     * @tintColor -> 图片覆盖色（存在相同图片颜色不同的情况，直接传覆盖色即可）
-     * @onBack -> 点击事件
+     * @param resId -> 图片
+     * @param tintColor -> 图片覆盖色（存在相同图片颜色不同的情况，直接传覆盖色即可）
+     * @param onBack -> 点击事件
      */
     fun setLeftButton(@DrawableRes resId: Int = R.mipmap.ic_btn_back, @ColorRes tintColor: Int = -1, onBack: () -> Unit = { finishHost() }): AppToolbar {
         createImageView(KEY_LEFT_ICON, resId, tintColor, onBack) {
@@ -192,16 +231,16 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
 
     /**
      * 设置左/右侧文字
-     * @label -> 文案
-     * @labelColor -> 文案颜色
-     * @drawable -> 是否包含图片（默认就是左侧的）
+     * @param label -> 文案
+     * @param labelColor -> 文案颜色
+     * @param drawable -> 是否包含图片（默认就是左侧的）
      *  1) drawable(res, width, height)获取图片，设置宽高
      *  2) view.setCompoundDrawables(startDrawable, topDrawable, endDrawable, bottomDrawable)调取绘制
      *  3) drawablePadding?.let { view.compoundDrawablePadding = it }文字间距
-     * @onBack -> 点击事件
+     * @param onBack -> 点击事件
      */
-    fun setLeftText(label: String, @ColorRes labelColor: Int = R.color.textPrimary, drawable: Drawable? = null, onBack: () -> Unit = { finishHost() }): AppToolbar {
-        createTextView(KEY_LEFT_TEXT, label, labelColor, drawable, onBack) {
+    fun setLeftText(label: Any, @ColorRes labelColor: Int = R.color.textPrimary, drawable: Drawable? = null, onBack: () -> Unit = { finishHost() }): AppToolbar {
+        createTextView(KEY_LEFT_TEXT, label, labelColor, drawable, BUTTON_CONTENT_ALIGNMENT_START, onBack) {
             startToStartOf(it)
             centerVertically(it)
         }
@@ -218,7 +257,7 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
      * }
      */
     inline fun <reified T : View> setLeft(crossinline creator: () -> T, block: (T) -> Unit = {}): AppToolbar {
-        //margin属性是插入后才可以设置的
+        // margin 属性是插入后才可以设置的
         createOrUpdateView(KEY_LEFT_CUSTOM_VIEW, creator) {
             startToStartOf(it)
             centerVertically(it)
@@ -234,8 +273,8 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
         return this
     }
 
-    fun setRightText(label: String, @ColorRes labelColor: Int = R.color.textPrimary, drawable: Drawable? = null, onBack: () -> Unit = {}): AppToolbar {
-        createTextView(KEY_RIGHT_TEXT, label, labelColor, drawable, onBack) {
+    fun setRightText(label: Any, @ColorRes labelColor: Int = R.color.textPrimary, drawable: Drawable? = null, onBack: () -> Unit = {}): AppToolbar {
+        createTextView(KEY_RIGHT_TEXT, label, labelColor, drawable, BUTTON_CONTENT_ALIGNMENT_END, onBack) {
             endToEndOf(it)
             centerVertically(it)
         }
@@ -251,7 +290,7 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
     }
 
     /**
-     * 外层创建view
+     * 外层创建 view
      */
     inline fun <reified T : View> createOrUpdateView(key: String, crossinline creator: () -> T, noinline block: ConstraintSet.(Int) -> Unit = {}): T {
         // 移除上一次的视图
@@ -309,7 +348,7 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
                 it.size(MATCH_PARENT, 1.pt)
             }
         }, {
-            startToEndOf(it)
+            startToStartOf(it)
             endToEndOf(it)
             topToTopOf(it)
         }).margin(top = 44.pt)
@@ -318,25 +357,33 @@ class AppToolbar @JvmOverloads constructor(context: Context, attrs: AttributeSet
     /**
      * 创建左右侧文本方法
      */
-    private fun createTextView(key: String, label: String, @ColorRes labelColor: Int, drawable: Drawable? = null, onBack: () -> Unit, block: ConstraintSet.(Int) -> Unit) {
+    private fun createTextView(key: String, label: Any, @ColorRes labelColor: Int, drawable: Drawable? = null, @ButtonContentAlignment alignment: Int, onBack: () -> Unit, block: ConstraintSet.(Int) -> Unit) {
         createOrUpdateView<TextView>(key, {
             TextView(context).also {
-                it.applyTextStyle(label, labelColor)
+                if (label !is Spannable) {
+                    it.textSize(R.dimen.textSize14)
+                }
                 it.padding(start = 15.pt, end = 15.pt)
-                it.textSize(R.dimen.textSize14)
                 it.gravity = Gravity.CENTER
                 if (drawable != null) {
                     it.clearBackground()
                     it.clearHighlightColor()
                     drawable.tintWithMutate(context.color(labelColor))
-                    it.setCompoundDrawables(drawable, null, null, null)
+                    val isStartButton = alignment == BUTTON_CONTENT_ALIGNMENT_START
+                    it.setCompoundDrawables(if (isStartButton) drawable else null, null, if (!isStartButton) drawable else null, null)
                     it.compoundDrawablePadding = 2.pt
                 }
                 it.click {
                     onBack.invoke()
                 }
             }
-        }, block)
+        }, block).apply {
+            when(label) {
+                is Int -> applyTextStyle(string(label), labelColor)
+                is String -> applyTextStyle(label, labelColor)
+                is Spannable -> applySpannable(label)
+            }
+        }
     }
 
     /**

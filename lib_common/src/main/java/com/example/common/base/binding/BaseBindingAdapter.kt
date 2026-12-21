@@ -26,21 +26,22 @@ import com.example.common.utils.function.getStatusBarHeight
 import com.example.common.utils.function.loadWebUrl
 import com.example.common.utils.function.pt
 import com.example.common.utils.function.ptFloat
+import com.example.common.utils.function.tintWithMutate
 import com.example.common.widget.advertising.Advertising
 import com.example.common.widget.textview.edittext.ClearEditText
 import com.example.common.widget.xrecyclerview.XRecyclerView
-import com.example.framework.utils.function.value.createOvalDrawable
-import com.example.framework.utils.function.value.createRectangleDrawable
+import com.example.framework.utils.function.value.makeOvalDrawable
+import com.example.framework.utils.function.value.makeRoundedRectDrawable
 import com.example.framework.utils.function.value.orFalse
 import com.example.framework.utils.function.value.orTrue
 import com.example.framework.utils.function.value.toSafeFloat
 import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.view.adapter
 import com.example.framework.utils.function.view.blackListLimit
+import com.example.framework.utils.function.view.bounceFadeIn
 import com.example.framework.utils.function.view.clearBackground
 import com.example.framework.utils.function.view.clearHighlightColor
 import com.example.framework.utils.function.view.decimalLimit
-import com.example.framework.utils.function.view.elasticIn
 import com.example.framework.utils.function.view.emojiLimit
 import com.example.framework.utils.function.view.initGridHorizontal
 import com.example.framework.utils.function.view.initGridVertical
@@ -51,8 +52,9 @@ import com.example.framework.utils.function.view.initStaggeredVertical
 import com.example.framework.utils.function.view.linearGradient
 import com.example.framework.utils.function.view.margin
 import com.example.framework.utils.function.view.padding
-import com.example.framework.utils.function.view.setSpannable
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.spaceLimit
+import com.example.framework.utils.function.view.startAnim
 import com.example.framework.utils.function.view.whiteListLimit
 
 /**
@@ -73,14 +75,38 @@ object BaseBindingAdapter {
     @BindingAdapter(value = ["statusBar_margin"])
     fun bindingStatusBarMargin(view: View, statusBarMargin: Boolean?) {
         if (!statusBarMargin.orFalse) return
-        view.margin(top = getStatusBarHeight())
+//        view.margin(top = getStatusBarHeight())
+        tryApplyStatusInset(view, isMargin = true)
     }
 
     @JvmStatic
     @BindingAdapter(value = ["statusBar_padding"])
     fun bindingStatusBarPadding(view: View, statusBarPadding: Boolean?) {
         if (!statusBarPadding.orFalse) return
-        view.padding(top = getStatusBarHeight())
+//        view.padding(top = getStatusBarHeight())
+        tryApplyStatusInset(view, isMargin = false)
+    }
+
+    /**
+     * 轮询读取状态栏高度，margin/padding复用，最多6轮，间隔80ms，上限480ms
+     */
+    private const val MAX_RETRY_COUNT = 6
+    private const val RETRY_DELAY_MS = 80L
+    private fun tryApplyStatusInset(view: View, isMargin: Boolean) {
+        fun tryRead(remainTimes: Int) {
+            val top = getStatusBarHeight()
+            if (top > 0 || remainTimes <= 0) {
+                if (isMargin) view.margin(top = top) else view.padding(top = top)
+                return
+            }
+            view.postDelayed({ tryRead(remainTimes - 1) }, RETRY_DELAY_MS)
+        }
+        val topInit = getStatusBarHeight()
+        if (topInit > 0) {
+            if (isMargin) view.margin(top = topInit) else view.padding(top = topInit)
+        } else {
+            tryRead(MAX_RETRY_COUNT)
+        }
     }
 
     /**
@@ -90,7 +116,7 @@ object BaseBindingAdapter {
     @JvmStatic
     @BindingAdapter(value = ["corner_color", "corner_radius"], requireAll = false)
     fun bindingBackgroundCorner(view: View, cornerColor: String?, cornerRadius: Int?) {
-        view.background = createRectangleDrawable(cornerColor.orEmpty(), cornerRadius.toSafeFloat(5f).ptFloat)
+        view.background = makeRoundedRectDrawable(cornerColor.orEmpty(), cornerRadius.toSafeFloat(5f).ptFloat)
     }
 
     /**
@@ -99,7 +125,7 @@ object BaseBindingAdapter {
     @JvmStatic
     @BindingAdapter(value = ["oval_color"], requireAll = false)
     fun bindingBackgroundOval(view: View, ovalColor: String?) {
-        view.background = createOvalDrawable(ovalColor.orEmpty())
+        view.background = makeOvalDrawable(ovalColor.orEmpty())
     }
 
     /**
@@ -160,6 +186,7 @@ object BaseBindingAdapter {
      * 特殊文本显示文本
      * @text:文本文案 -> "普通文本"
      * @spannable:高亮文本文案 -> TextSpan().add("高亮文本", ColorSpan(color(R.color.bgMain))).build()
+     * @isSpannableReplace:是否强替换 -> 默认 false 以两次 spannable.toString() 做对比, true 就强替换
      * @textColor:文本颜色 -> "文本颜色(@ColorRes):${R.color.bgBlack}"
      * @background:view背景 -> "背景:${R.drawable.shape_r20_grey}"
      * @visibility:view可见性 -> "可见性:${View.VISIBLE}"
@@ -169,8 +196,8 @@ object BaseBindingAdapter {
      * textview.setMatchText()
      */
     @JvmStatic
-    @BindingAdapter(value = ["text", "spannable", "textColor", "background", "visibility"], requireAll = false)
-    fun bindingCompound(view: View, text: String?, spannable: Spannable?, @ColorRes textColor: Int?, @DrawableRes background: Int?, visibility: Int?) {
+    @BindingAdapter(value = ["text", "spannable", "isSpannableReplace", "textColor", "background", "visibility"], requireAll = false)
+    fun bindingCompound(view: View, text: String?, spannable: Spannable?, isSpannableReplace: Boolean?, @ColorRes textColor: Int?, @DrawableRes background: Int?, visibility: Int?) {
         if (view is TextView) {
             // 处理文本设置
             text?.let { newText ->
@@ -185,8 +212,13 @@ object BaseBindingAdapter {
             spannable?.let { newSpannable ->
                 val spannableKey = R.id.theme_spannable_tag
                 val oldSpannable = view.getTag(spannableKey) as? Spannable
-                if (oldSpannable != newSpannable) {
-                    view.setSpannable(newSpannable)
+                /**
+                 * Spannable 本身没有重写 equals 此处 toString() 只做字符串内容比较
+                 * 默认走 toString() 轻量比较，isSpannableReplace 为 true 时跳过比较强制赋值
+                 */
+                val shouldUpdate = isSpannableReplace.orFalse || oldSpannable?.toString() != newSpannable.toString()
+                if (shouldUpdate) {
+                    view.applySpannable(newSpannable)
                     view.setTag(spannableKey, newSpannable)
                 }
             }
@@ -199,7 +231,11 @@ object BaseBindingAdapter {
                 val textColorKey = R.id.theme_text_color_tag
                 val oldTextColor = view.getTag(textColorKey) as? Int
                 if (oldTextColor != newTextColor) {
-                    view.setTextColor(color(newTextColor))
+                    if (newTextColor <= 0) {
+                        view.setTextColor(0)
+                    } else {
+                        view.setTextColor(color(newTextColor))
+                    }
                     view.setTag(textColorKey, newTextColor)
                 }
             }
@@ -209,7 +245,11 @@ object BaseBindingAdapter {
             val backgroundKey = R.id.theme_background_tag
             val oldBackground = view.getTag(backgroundKey) as? Int
             if (oldBackground != newBackground) {
-                view.setBackgroundResource(newBackground)
+                if (newBackground <= 0) {
+                    view.background = null
+                } else {
+                    view.setBackgroundResource(newBackground)
+                }
                 view.setTag(backgroundKey, newBackground)
             }
         }
@@ -272,8 +312,7 @@ object BaseBindingAdapter {
         @param:ColorRes val drawableTintColor: Int? = null,
         val drawableWidth: Int? = null,
         val drawableHeight: Int? = null,
-        val drawablePadding: Int? = null
-    )
+        val drawablePadding: Int? = null)
 
     @JvmStatic
     @BindingAdapter(value = ["drawableText", "drawableStart", "drawableTop", "drawableEnd", "drawableBottom", "drawableTintColor", "drawableWidth", "drawableHeight", "drawablePadding"], requireAll = false)
@@ -289,7 +328,7 @@ object BaseBindingAdapter {
         // 属性未变化，直接返回，避免无效刷新
         if (oldConfig == newConfig) return
         view.setTag(compoundDrawableKey, newConfig)
-        // 处理ToggleButton文本
+        // 处理 ToggleButton 文本
         if (view is ToggleButton) {
             val newText = newConfig.drawableText.orEmpty()
             // 避免空文本重复赋值，同时兼容null转空字符串
@@ -299,21 +338,31 @@ object BaseBindingAdapter {
                 view.textOff = newText
             }
         }
-        // 仅Drawable相关属性变化时，才执行Drawable加载/设置
+        // 仅 Drawable 相关属性变化时，才执行Drawable加载/设置
         if (!isOnlyTextChanged(oldConfig, newConfig)) {
-            val startDrawable = newConfig.drawableStart?.let { drawable(it) }
-            val topDrawable = newConfig.drawableTop?.let { drawable(it) }
-            val endDrawable = newConfig.drawableEnd?.let { drawable(it) }
-            val bottomDrawable = newConfig.drawableBottom?.let { drawable(it) }
+            val startDrawable = newConfig.drawableStart?.let {
+                drawable(it)
+            }
+            val topDrawable = newConfig.drawableTop?.let {
+                drawable(it)
+            }
+            val endDrawable = newConfig.drawableEnd?.let {
+                drawable(it)
+            }
+            val bottomDrawable = newConfig.drawableBottom?.let {
+                drawable(it)
+            }
             // 存储 Drawable 的数组
             val drawables = arrayOf(startDrawable, topDrawable, endDrawable, bottomDrawable)
             // 设置 Drawable 大小
             applyDrawableBoundsAndTint(drawables, drawableTintColor, drawableWidth, drawableHeight)
             // 设置 TextView 的 CompoundDrawables
             view.setCompoundDrawables(startDrawable, topDrawable, endDrawable, bottomDrawable)
-//        view.setCompoundDrawablesRelativeWithIntrinsicBounds(startDrawable, topDrawable, endDrawable, bottomDrawable)
+//            view.setCompoundDrawablesRelativeWithIntrinsicBounds(startDrawable, topDrawable, endDrawable, bottomDrawable)
             // 间距
-            drawablePadding?.let { view.compoundDrawablePadding = it.pt }
+            drawablePadding?.let {
+                view.compoundDrawablePadding = it.pt
+            }
         }
     }
 
@@ -343,12 +392,12 @@ object BaseBindingAdapter {
      * @param width Drawable宽度（px）
      * @param height Drawable高度（px）
      */
-    private fun applyDrawableBoundsAndTint(drawables: Array<Drawable?>, tintColor: Int?, width: Int?, height: Int?) {
+    private fun applyDrawableBoundsAndTint(drawables: Array<Drawable?>, @ColorRes tintColor: Int?, width: Int?, height: Int?) {
         if (width != null && height != null) {
             for (drawable in drawables) {
                 drawable?.let {
                     it.setBounds(0, 0, width.pt, height.pt)
-                    if (null != tintColor) it.setTint(tintColor)
+                    if (null != tintColor) it.tintWithMutate(color(tintColor))
                 }
             }
         }
@@ -444,17 +493,17 @@ object BaseBindingAdapter {
      * 是否禁止输入空格
      */
     @JvmStatic
-    @BindingAdapter(value = ["space_limit"])
-    fun bindingEditTextSpaceLimit(view: EditText, spaceLimit: Boolean?) {
+    @BindingAdapter(value = ["space_limit", "include_extra_space"], requireAll = false)
+    fun bindingEditTextSpaceLimit(view: EditText, spaceLimit: Boolean?, isIncludeExtraSpace: Boolean) {
         if (!spaceLimit.orFalse) return
-        view.spaceLimit()
+        view.spaceLimit(isIncludeExtraSpace.orFalse)
     }
 
     @JvmStatic
-    @BindingAdapter(value = ["space_limit"])
-    fun bindingEditTextSpaceLimit(view: ClearEditText, spaceLimit: Boolean?) {
+    @BindingAdapter(value = ["space_limit", "include_extra_space"], requireAll = false)
+    fun bindingEditTextSpaceLimit(view: ClearEditText, spaceLimit: Boolean?, isIncludeExtraSpace: Boolean) {
         if (!spaceLimit.orFalse) return
-        view.editText.spaceLimit()
+        view.editText.spaceLimit(isIncludeExtraSpace.orFalse)
     }
 
     /**
@@ -463,7 +512,7 @@ object BaseBindingAdapter {
     @JvmStatic
     @BindingAdapter(value = ["corner_radius", "corner_color"], requireAll = false)
     fun bindingAdvertisingCorner(view: Advertising, cornerRadius: Int?, cornerColor: String?) {
-        view.background = createRectangleDrawable(cornerColor ?: "#F9FAFB", cornerRadius.ptFloat)
+        view.background = makeRoundedRectDrawable(cornerColor ?: "#F9FAFB", cornerRadius.ptFloat)
     }
 
     /**
@@ -513,7 +562,7 @@ object BaseBindingAdapter {
         view.adapter = pagerAdapter
         view.offscreenPageLimit = pagerAdapter.count - 1
         view.currentItem = 0
-        view.startAnimation(view.context.elasticIn())
+        view.startAnim(bounceFadeIn())
     }
 
     /**

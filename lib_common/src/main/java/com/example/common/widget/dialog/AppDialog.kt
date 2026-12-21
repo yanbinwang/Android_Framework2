@@ -12,6 +12,7 @@ import com.example.common.utils.function.orNoData
 import com.example.common.utils.function.string
 import com.example.framework.utils.function.view.click
 import com.example.framework.utils.function.view.gone
+import com.example.framework.utils.function.view.applySpannable
 import com.example.framework.utils.function.view.textColor
 import com.example.framework.utils.function.view.textSize
 import com.example.framework.utils.function.view.visible
@@ -24,6 +25,12 @@ import com.example.framework.utils.function.view.visible
 class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(activity) {
     private var onPositive: (() -> Unit)? = null
     private var onNegative: (() -> Unit)? = null
+
+    override fun onHostActivityDestroy() {
+        super.onHostActivityDestroy()
+        onPositive = null
+        onNegative = null
+    }
 
     /**
      * 确定样式
@@ -77,24 +84,28 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
     /**
      * 标题样式
      */
-    fun setTitle(@ColorRes colorRes: Int = R.color.appTheme, sizeRes: Int = R.dimen.textSize14): AppDialog {
+    fun setTitleTheme(@ColorRes colorRes: Int = R.color.appTheme, sizeRes: Int = R.dimen.textSize14): AppDialog {
         mBinding?.tvTitle.textColor(colorRes)
         mBinding?.tvTitle?.textSize(sizeRes)
+        return this
+    }
+
+    fun setTitleTheme(spannable: Spannable): AppDialog {
+        mBinding?.tvTitle.applySpannable(spannable)
         return this
     }
 
     /**
      * 内容样式
      */
-    fun setMessage(@ColorRes colorRes: Int = R.color.textPrimary, @DimenRes sizeRes: Int = R.dimen.textSize14): AppDialog {
+    fun setMessageTheme(@ColorRes colorRes: Int = R.color.textPrimary, @DimenRes sizeRes: Int = R.dimen.textSize14): AppDialog {
         mBinding?.tvMessage.textColor(colorRes)
         mBinding?.tvMessage?.textSize(sizeRes)
         return this
     }
 
-    fun setMessage(spannable: Spannable, @DimenRes sizeRes: Int = R.dimen.textSize14): AppDialog {
-        mBinding?.tvMessage?.text = spannable
-        mBinding?.tvMessage?.textSize(sizeRes)
+    fun setMessageTheme(spannable: Spannable): AppDialog {
+        mBinding?.tvMessage?.applySpannable(spannable)
         return this
     }
 
@@ -107,9 +118,8 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
         return this
     }
 
-    fun setPositiveTheme(spannable: Spannable, @DimenRes sizeRes: Int = R.dimen.textSize14): AppDialog {
-        mBinding?.tvPositive?.text = spannable
-        mBinding?.tvPositive?.textSize(sizeRes)
+    fun setPositiveTheme(spannable: Spannable): AppDialog {
+        mBinding?.tvPositive?.applySpannable(spannable)
         return this
     }
 
@@ -122,9 +132,8 @@ class AppDialog(activity: FragmentActivity) : BaseDialog<ViewDialogBinding>(acti
         return this
     }
 
-    fun setNegativeTheme(spannable: Spannable, @DimenRes sizeRes: Int = R.dimen.textSize14): AppDialog {
-        mBinding?.tvNegative?.text = spannable
-        mBinding?.tvNegative?.textSize(sizeRes)
+    fun setNegativeTheme(spannable: Spannable): AppDialog {
+        mBinding?.tvNegative?.applySpannable(spannable)
         return this
     }
 

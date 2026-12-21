@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.transition.Slide
 import android.transition.Visibility
 import android.view.Gravity
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -17,19 +19,19 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.Observer
 import com.example.common.base.bridge.BaseImpl
-import com.example.common.utils.ScreenUtil.screenHeight
-import com.example.common.utils.ScreenUtil.screenWidth
 import com.example.common.utils.manager.AppManager
 import com.example.common.utils.removeNavigationBarDrawable
 import com.example.common.utils.setNavigationBarDrawable
 import com.example.common.utils.setNavigationBarLightMode
 import com.example.common.utils.setStatusBarLightMode
+import com.example.framework.utils.function.overrideTransition
 import com.example.framework.utils.function.value.isMainThread
 import com.example.gallery.R
 import com.example.gallery.base.bridge.PageCloseable
 import com.gyf.immersionbar.ImmersionBar
 import me.jessyan.autosize.AutoSizeCompat
-import me.jessyan.autosize.AutoSizeConfig
+import me.jessyan.autosize.internal.CancelAdapt
+import me.jessyan.autosize.internal.CustomAdapt
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -44,10 +46,20 @@ abstract class BaseActivity : AppCompatActivity(), BaseImpl, PageCloseable {
         // 开启谷歌全屏模式
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // 设置相册整体动画
+        // 设置相册整体动画 (Activity 内部的 View 层级（内容区域）栈内 Activity 之间的共享元素过渡或内容过渡)
         setActivityAnimations()
-        // 强制补动画（外部跳转生效）
-        overridePendingTransition(R.anim.set_translate_right_in, R.anim.set_translate_left_out)
+        /**
+         * 强制补窗口级转场动画（仅 Activity 新建/销毁场景/外部跳转生效）
+         * 适用场景：
+         * 1) 外部唤起（通知栏、桌面、其他App）启动本 Activity ，新建实例
+         * 2) 栈内 startActivity ，目标 Activity 不在任务栈，创建新实例
+         * 3) finish() 销毁当前 Activity ，触发退场窗口动画
+         * 不生效场景：
+         * 1) singleTask / FLAG_ACTIVITY_REORDER_TO_FRONT 复用栈中已有 Activity，仅触发 onNewIntent，Window 不重建窗口 pending transition 不会触发，此处动画代码不会执行
+         * 2) 调用位置不在 startActivity() / finish()紧跟之后，会失效
+         * 注意：overridePendingTransition 控制的是 Window 级别动画；复用 Activity 实例无 Window 重建，无法使用该 API 补动画
+         */
+        overrideTransition(R.anim.set_translate_right_in, R.anim.set_translate_left_out)
         // 禁用ActionBar
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
         // 布局开始之前回调
@@ -71,6 +83,11 @@ abstract class BaseActivity : AppCompatActivity(), BaseImpl, PageCloseable {
     }
 
     private fun setActivityAnimations() {
+        /**
+         * @param mode 职责隔离，动画实例单向专用，不会串场，更严谨
+         * MODE_IN：强制这个 Slide 只处理 View “出现”，只做滑入；就算赋值给 exitTransition（退场场景），也不会触发退场动画
+         * MODE_OUT：强制这个 Slide 只处理 View “消失”，只做滑出；就算给 enterTransition 也不会触发入场
+         */
         val (slideEnter, slideExit) = Pair(
             Slide(Gravity.END).apply { duration = 300; mode = Visibility.MODE_IN },
             Slide(Gravity.START).apply { duration = 300; mode = Visibility.MODE_OUT }
@@ -93,6 +110,9 @@ abstract class BaseActivity : AppCompatActivity(), BaseImpl, PageCloseable {
             setNavigationBarDrawable(navigationBarColor) {
                 onWindowInsetsChanged?.invoke(it)
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isNavigationBarContrastEnforced = false
+            }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             immersionBar?.apply {
@@ -105,19 +125,51 @@ abstract class BaseActivity : AppCompatActivity(), BaseImpl, PageCloseable {
     }
 
     /**
+     * 注册一次性 OnPreDraw 监听；view完成第一次绘制前执行block，执行后自动移除监听，防止重复回调与内存泄漏
+     * @param targetView 监听依附的View，为空则block不会执行
+     * @param block 预绘制回调业务逻辑，仅执行一次
+     */
+    protected fun doOnViewPreDraw(targetView: View?, block: () -> Unit) {
+        targetView ?: return
+        val observer = targetView.viewTreeObserver
+        if(!observer.isAlive) return
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val realObserver = targetView.viewTreeObserver
+                try {
+                    if (realObserver.isAlive) {
+                        realObserver.removeOnPreDrawListener(this)
+                    }
+                } catch (_: IllegalStateException) {
+                    // 竞争场景 observer 突然死亡，移除失败
+                }
+                block.invoke()
+                return true
+            }
+        }
+        observer.addOnPreDrawListener(listener)
+    }
+
+    /**
      * ViewModel 中定义无值事件（用 Unit 替代 Any）
      * val reason by lazy { MutableLiveData<Unit>() } // 无值事件
      * Unit 类型的 value 是 Unit 实例（非 null），会触发回调
      */
     protected fun <T> MutableLiveData<T>?.observe(block: T.() -> Unit) {
         this ?: return
-        val observer = Observer<Any?> { value ->
+        dataManager[this]?.let { oldObserver ->
+            removeObserver(oldObserver)
+        }
+        val storeObserver = Observer<Any?> { value ->
+            // 只是内部过滤空逻辑，不代表回调不会进来 null，入参本身依然是可空
             if (value != null) {
-                (value as? T)?.let { block(it) }
+                (value as? T)?.let {
+                    block(it)
+                }
             }
         }
-        dataManager[this] = observer
-        observe(this@BaseActivity, observer)
+        observe(this@BaseActivity, storeObserver)
+        dataManager[this] = storeObserver
     }
 
     /**
@@ -196,23 +248,21 @@ abstract class BaseActivity : AppCompatActivity(), BaseImpl, PageCloseable {
     }
 
     override fun getResources(): Resources {
+        val res = super.getResources()
         if (isMainThread) {
-            AutoSizeConfig.getInstance()
-                .setScreenWidth(screenWidth)
-                .setScreenHeight(screenHeight)
-            AutoSizeCompat.autoConvertDensityOfGlobal(super.getResources())
+            when (this) {
+                is CancelAdapt -> {
+                    AutoSizeCompat.cancelAdapt(res)
+                }
+                is CustomAdapt -> {
+                    // CustomAdapt页面：交给AutoSize框架attachBaseContext处理，基类不要做全局覆盖
+                }
+                else -> {
+                    AutoSizeCompat.autoConvertDensityOfGlobal(res)
+                }
+            }
         }
-        return super.getResources()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        AutoSizeConfig.getInstance().stop(this)
-    }
-
-    override fun onRestart() {
-        super.onRestart()
-        AutoSizeConfig.getInstance().restart()
+        return res
     }
 
     override fun onDestroy() {
@@ -221,15 +271,23 @@ abstract class BaseActivity : AppCompatActivity(), BaseImpl, PageCloseable {
         clearOnBackPressedListener()
         clearOnWindowInsetsChanged()
         AppManager.removeActivity(this)
-        for ((key, value) in dataManager) {
-            key.removeObserver(value)
+        for ((liveData, obs) in dataManager) {
+            liveData.removeObserver(obs)
         }
         dataManager.clear()
     }
 
+    /**
+     * finish退场窗口动画
+     * 规则：super.finish() 必须在前，overridePendingTransition 紧跟其后，否则动画无法绑定本次窗口转场
+     * 参数：
+     * arg1：底层 Activity（A）进场动画 set_translate_left_in
+     * arg2：当前 Activity（B）退场动画 set_translate_right_out
+     * 限制：系统预测性返回手势不触发 finish，该动画不生效；仅主动 finish 生效
+     */
     override fun finish() {
         super.finish()
-        overridePendingTransition(R.anim.set_translate_left_in, R.anim.set_translate_right_out)
+        overrideTransition(R.anim.set_translate_left_in, R.anim.set_translate_right_out)
     }
 
 }

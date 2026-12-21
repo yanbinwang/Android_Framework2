@@ -18,8 +18,8 @@ import com.example.common.base.bridge.BaseImpl
 import com.example.common.utils.function.pt
 import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.value.orFalse
-import com.example.framework.utils.function.view.elasticIn
-import com.example.framework.utils.function.view.elasticOut
+import com.example.framework.utils.function.view.bounceFadeIn
+import com.example.framework.utils.function.view.startAnim
 import com.example.framework.utils.logE
 import java.lang.reflect.ParameterizedType
 
@@ -32,7 +32,7 @@ import java.lang.reflect.ParameterizedType
  * 那么 Dialog 会正确关联到这个 Activity，在这种情况下，ownerActivity 会被正确设置为传入的 Activity
  * 2.传入 Application 上下文作为 Context
  * 如果传入的是 Application 上下文，那么会对 ownerActivity 产生不良影响:
- * (1) ownerActivity缺失：
+ * (1) ownerActivity 缺失：
  *   Application 上下文并非 Activity 实例，所以 Dialog 无法正确关联到一个 Activity，ownerActivity 不会被正确设置。这可能导致 Dialog 在显示和管理方面出现问题
  * (2) 生命周期管理问题：
  *   Application 上下文的生命周期贯穿整个应用程序的生命周期，而不是某个具体 Activity 的生命周期。如果使用 Application 上下文创建 Dialog，Dialog 不会随着 Activity 的销毁而销毁，可能会导致内存泄漏和显示异常
@@ -40,6 +40,7 @@ import java.lang.reflect.ParameterizedType
  */
 @Suppress("LeakingThis", "UNCHECKED_CAST")
 abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, themeResId: Int = R.style.DialogStyle, private val dialogWidth: Int = 320, private val dialogHeight: Int = WRAP_CONTENT, private val gravity: Int = CENTER, private val hasAnimation: Boolean = true) : AppCompatDialog(activity, themeResId), BaseImpl {
+    private var lifecycleListener: OnDialogLifecycleListener? = null
     protected var mBinding: VDB? = null
     protected val rootView get() = mBinding?.root
     protected val lifecycleOwner get() = ownerActivity as? LifecycleOwner
@@ -52,8 +53,14 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
     }
 
     // <editor-fold defaultstate="collapsed" desc="基类方法">
+    /**
+     * 1) new Dialog() → 构造 + init{} + initView() → show() → 弹出
+     *    dismiss() → 窗口消失，View 还在，mBinding 不为 null
+     *    show() → 【不走 initView】，直接复用原来的 DecorView、 rootView 、 mBinding
+     * 2) 只有 Dialog 对象被 GC 回收，才会彻底销毁 View
+     */
     override fun initView(savedInstanceState: Bundle?) {
-        // 设置内部view
+        // 设置内部 view
         val type = javaClass.genericSuperclass
         if (type is ParameterizedType) {
             try {
@@ -61,7 +68,9 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
                 val method = vdbClass?.getMethod("inflate", LayoutInflater::class.java)
                 mBinding = method?.invoke(null, layoutInflater) as? VDB
                 mBinding?.lifecycleOwner = lifecycleOwner
-                mBinding?.root?.let { setContentView(it) }
+                mBinding?.root?.let {
+                    setContentView(it)
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -79,21 +88,21 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
         }
         // 绑定宿主生命周期
         lifecycleOwner.doOnDestroy {
-            mBinding?.unbind()
-            mBinding = null
+            onHostActivityDestroy()
         }
     }
 
     override fun initEvent() {
-        if (hasAnimation) {
-            // 当布局show出来的时候执行开始动画
-            setOnShowListener {
-                rootView?.startAnimation(context.elasticIn())
+        // 当布局show出来的时候执行开始动画
+        super.setOnShowListener {
+            if (hasAnimation) {
+                rootView?.startAnim(bounceFadeIn())
             }
-            // 当布局销毁时执行结束动画
-            setOnDismissListener {
-                rootView?.startAnimation(context.elasticOut())
-            }
+            lifecycleListener?.onDialogShow()
+        }
+        // 当布局销毁时执行结束动画
+        super.setOnDismissListener {
+            lifecycleListener?.onDialogDismiss()
         }
         // 默认情况下，拦截所有的点击事件，且不可关闭（只能点击按钮关闭）
         setDialogCancelable(false)
@@ -112,7 +121,7 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
         try {
             super.show()
         } catch (e: Exception) {
-            e.logE
+            e.logE()
         }
     }
 
@@ -128,7 +137,24 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
         if (window?.windowManager == null) return
         if (window?.decorView == null) return
         if (window?.decorView?.parent == null) return
-        super.dismiss()
+        try {
+            super.dismiss()
+        } catch (e: Exception) {
+            e.logE()
+        }
+    }
+
+    /**
+     * 宿主 Activity 销毁时回调，子类重写，在这里清空自身业务回调/监听，防止内存泄漏
+     * 触发时机：lifecycleOwner.doOnDestroy，和 mBinding 解绑同一时机
+     * 1) BaseTopSheetDialogFragment/BaseBottomSheetDialogFragment 的监听统一嵌套 WeakReference
+     * 2) BaseDialog/BasePopupWindow 的监听重写该方法清空
+     */
+    protected open fun onHostActivityDestroy() {
+        lifecycleListener = null
+        mBinding?.unbind()
+        mBinding = null
+        dismiss()
     }
 
     /**
@@ -138,7 +164,7 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
      */
     open fun setDialogCancelable(cancelable: Boolean) {
         setCancelable(cancelable)
-        setCanceledOnTouchOutside(cancelable)//新增
+        setCanceledOnTouchOutside(cancelable)
         if (cancelable) {
             setOnKeyListener(null)
         } else {
@@ -158,6 +184,31 @@ abstract class BaseDialog<VDB : ViewDataBinding>(activity: FragmentActivity, the
      */
     open fun setType() {
         window?.setType(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_SYSTEM_ALERT)
+    }
+
+    /**
+     * 设置生命周期监听器
+     * 替代直接调用 setOnShowListener / setOnDismissListener
+     */
+    open fun setOnDialogLifecycleListener(listener: OnDialogLifecycleListener?) {
+        this.lifecycleListener = listener
+    }
+
+    final override fun setOnShowListener(listener: DialogInterface.OnShowListener?) {
+        throw UnsupportedOperationException("禁止直接调用setOnShowListener，请使用 setOnDialogLifecycleListener")
+    }
+
+    final override fun setOnDismissListener(listener: DialogInterface.OnDismissListener?) {
+        throw UnsupportedOperationException("禁止直接调用setOnDismissListener，请使用 setOnDialogLifecycleListener")
+    }
+
+    /**
+     * Dialog 生命周期监听接口
+     * 替代直接使用 setOnShowListener / setOnDismissListener，避免外部覆盖导致内部逻辑丢失
+     */
+    interface OnDialogLifecycleListener {
+        fun onDialogShow() {}
+        fun onDialogDismiss() {}
     }
     // </editor-fold>
 

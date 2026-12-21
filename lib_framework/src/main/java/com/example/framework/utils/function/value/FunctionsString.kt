@@ -1,17 +1,22 @@
 package com.example.framework.utils.function.value
 
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.text.Html
 import android.text.Spanned
 import android.util.Base64
+import androidx.annotation.ColorInt
+import androidx.core.graphics.toColorInt
+import com.example.framework.utils.function.value.ELFormat.HEX_COLOR
 import com.example.framework.utils.function.value.ELFormat.MOBILE
+import com.vdurmont.emoji.EmojiParser
 import java.util.regex.Pattern
 import kotlin.math.pow
 
 /**
  * 将 字节数组 转换成 Base64 编码
- * 用Base64.DEFAULT模式会导致加密的text下面多一行（在应用中显示是这样）
+ * 用 Base64.DEFAULT 模式会导致加密的 text 下面多一行（在应用中显示是这样）
  */
 fun ByteArray?.base64EncodeToString(flags: Int = Base64.NO_WRAP): String {
     this ?: return ""
@@ -24,15 +29,15 @@ fun ByteArray?.base64Encode(flags: Int = Base64.NO_WRAP): ByteArray {
 }
 
 /**
- * 将 Base64 字符串 解码成 字节数组
+ * 将 Base64 字符串解码成字节数组
  */
 fun String?.base64Decode(flags: Int = Base64.NO_WRAP): ByteArray {
-    this ?: return "".toByteArray()
+    this ?: return ByteArray(0)
     return Base64.decode(this, flags)
 }
 
 /**
- * Uri编码
+ * Uri 编码
  */
 fun String?.uriEncode(): String? {
     this ?: return null
@@ -40,7 +45,7 @@ fun String?.uriEncode(): String? {
 }
 
 /**
- * Uri解码
+ * Uri 解码
  */
 fun String?.uriDecode(): String? {
     this ?: return null
@@ -51,6 +56,7 @@ fun String?.uriDecode(): String? {
  * Unicode 编码转字符串
  * 支持 Unicode 编码和普通字符混合的字符串
  * @return 解码后的字符串
+ * \u4f60\u597d -> 你好
  */
 fun String?.unicodeDecode(): String? {
     this ?: return null
@@ -110,17 +116,40 @@ fun String?.unicodeDecode(): String? {
 
 /**
  * 千分位格式
- * 10000 -> 10,000
+ * 规则：绝对值小于 1000 不添加逗号；大于等于 1000 整数部分每三位加逗号，小数部分原样保留
+ * 10000     -> 10,000
+ * 12345.67  -> 12,345.67
+ * -12345.67 -> -12,345.67
+ * 999       -> 999
+ * -999      -> -999
  */
 fun String?.thousandsFormat(): String {
+    // 空值兜底返回 "0"
     this ?: return "0"
-    if (numberCompareTo("1000") == -1) return this
-    val list = split(".")
-    val text = if (list.safeSize > 1) list.safeGet(0) else this
-    val tmp = StringBuffer().append(text).reverse()
-    val retNum = Pattern.compile("(\\d{3})(?=\\d)").matcher(tmp.toString()).replaceAll("$1,")
-    val value = StringBuffer().append(retNum).reverse().toString()
-    return if (list.safeSize > 1) "${value}.${list.safeGet(1)}" else value
+    // 判断是否为负数
+    val isNegative = this.startsWith('-')
+    // 剥离负号，拿到绝对值字符串用于后续格式化
+    val absoluteNumber = if (isNegative) this.drop(1) else this
+    // 绝对值小于 1000，不需要千分位，直接返回原始字符串（保留负号）
+    if (absoluteNumber.numberCompareTo("1000") == -1) return this
+    // 按小数点分割整数部分、小数部分
+    val numberPartList = absoluteNumber.split(".")
+    // 取出整数部分
+    val integerPart = if (numberPartList.safeSize > 1) numberPartList.safeGet(0) else absoluteNumber
+    // 反转整数字符串，方便正则从后往前每三位插入逗号
+    val reversedIntegerBuf = StringBuffer().append(integerPart).reverse()
+    // 正则：匹配连续三位数字，后面还有数字时，在这一组后面追加逗号
+    val formattedReversedNumber = Pattern.compile("(\\d{3})(?=\\d)").matcher(reversedIntegerBuf.toString()).replaceAll("$1,")
+    // 再次反转，还原成正常顺序的带逗号整数部分
+    val formattedIntegerPart = StringBuffer(formattedReversedNumber).reverse().toString()
+    // 拼接结果：存在小数部分则原样拼接回去
+    var resultNumber = formattedIntegerPart
+    if (numberPartList.safeSize > 1) {
+        val decimalPart = numberPartList.safeGet(1)
+        resultNumber = "$resultNumber.$decimalPart"
+    }
+    // 如果原数是负数，补回负号
+    return if (isNegative) "-${resultNumber}" else resultNumber
 }
 
 /**
@@ -147,7 +176,7 @@ fun String.limitLength(maxLength: Int = 3500): String {
 }
 
 /**
- * 富文本转化Spannable
+ * 富文本转化 Spannable
  */
 fun String?.htmlToSpanned(): Spanned? {
     this ?: return null
@@ -161,9 +190,9 @@ fun String?.htmlToSpanned(): Spanned? {
 /**
  * 从 URL 链接中提取指定名称的参数值
  * @param paramName 要提取的参数名
- * @return 匹配的参数值（无匹配/URL为空返回空字符串）
+ * @return 匹配的参数值；无匹配 / URL 为空返回空字符串
  */
-fun String?.getUrlParam(paramName: String): String {
+fun String?.urlParam(paramName: String): String {
     this ?: return ""
     // 先判断是否包含?，避免index=-1时substring(0)截取整个字符串
     val queryStartIndex = indexOf("?")
@@ -181,12 +210,12 @@ fun String?.getUrlParam(paramName: String): String {
 }
 
 /**
- * 给 URL 链接添加单个参数（自动编码参数值，避免特殊字符问题）
- * @param key 要添加的参数名（空白/空则不添加）
- * @param value 要添加的参数值（空白/空则不添加）
- * @return 新增参数后的新URL（原URL/键/值不合法则返回原URL）
+ * 给 URL 追加单个参数，自动编码参数值
+ * @param key 参数名，为空/空白不追加
+ * @param value 参数值，为空/空白不追加
+ * @return 追加参数后的新 URL；条件不满足返回原 URL
  */
-fun String?.withUrlParam(key: String?, value: String?): String? {
+fun String?.appendUrlParam(key: String?, value: String?): String? {
     if (this.isNullOrEmpty() || key.isNullOrBlank() || value.isNullOrBlank()) {
         return this
     }
@@ -220,10 +249,48 @@ fun String?.hidePhoneNumber(): String {
     }
 }
 
+/**
+ * 安全解析颜色字符串为 [ColorInt]
+ * 约定：必须传入带 # 的标准色值：#RGB / #ARGB / #RRGGBB / #AARRGGBB
+ * @param defaultColor 格式非法、null 时返回的默认颜色
+ * @return 符合规范的 32 位 ARGB [ColorInt]
+ */
+@ColorInt
+fun String?.parseColor(defaultColor: Int = Color.WHITE): Int {
+    this ?: return defaultColor
+    if (!this.matchesRegex(HEX_COLOR)) return defaultColor
+    return try {
+        toColorInt()
+    } catch (_: IllegalArgumentException) {
+        defaultColor
+    }
+}
+
+/**
+ * 将字符串内识别到的 Emoji 替换为两个半角空格
+ */
+fun String?.emojiToSpace(): String? {
+    this ?: return null
+    return EmojiParser.parseFromUnicode(this) { "\u0020\u0020" }
+}
+
+/**
+ * 剔除字符串内所有识别到的 Emoji
+ */
+fun String?.removeAllEmoji(): String? {
+    this ?: return null
+    return EmojiParser.removeAllEmojis(this)
+}
+
 // <editor-fold defaultstate="collapsed" desc="EL表达式">
 object ELFormat {
+    // 手机号：1 开头，后面 10 位数字
     const val MOBILE = "^1[0-9]{10}$"
+    // 邮箱
     const val EMAIL = "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+\$"
+    // 密码：6~20 位，数字+字母混合，不能纯数字、不能纯字母
     const val PASSWORD = "^(?![0-9]+\$)(?![a-zA-Z]+\$)[0-9A-Za-z]{6,20}\$"
+    // 十六进制颜色串 约定：必须带 #，支持 #RGB / #ARGB / #RRGGBB / #AARRGGBB
+    const val HEX_COLOR = "^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"
 }
 // </editor-fold>

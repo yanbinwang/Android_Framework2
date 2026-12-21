@@ -1,7 +1,6 @@
 package com.example.framework.utils.function.view
 
 import android.app.Activity
-import android.content.Context
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -20,30 +19,29 @@ import android.text.method.LinkMovementMethod
 import android.text.method.PasswordTransformationMethod
 import android.text.style.ClickableSpan
 import android.util.TypedValue
-import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
+import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 import androidx.annotation.DimenRes
 import androidx.annotation.FontRes
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.LifecycleOwner
 import com.example.framework.utils.BlackListFilter
-import com.example.framework.utils.ChineseCharFilter
+import com.example.framework.utils.CjkLetterDigitUnderlineFilter
 import com.example.framework.utils.DecimalInputFilter
-import com.example.framework.utils.EditTextUtil
 import com.example.framework.utils.NoEmojiFilter
 import com.example.framework.utils.NumberLimitFilter
 import com.example.framework.utils.SpaceInputFilter
+import com.example.framework.utils.SpaceTextWatcher
 import com.example.framework.utils.WhiteListFilter
-import com.example.framework.utils.builder.TimerBuilder
+import com.example.framework.utils.builder.TimerBuilder.Companion.schedule
+import com.example.framework.utils.function.doOnDestroy
 import com.example.framework.utils.function.font
 import com.example.framework.utils.function.value.add
 import com.example.framework.utils.function.value.divide
@@ -53,9 +51,7 @@ import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.value.parseColor
 import com.example.framework.utils.function.value.subtract
 import com.example.framework.utils.function.value.toArrayList
-import com.example.framework.utils.function.view.ExtraTextViewFunctions.hideSoftKeyboard
-import com.example.framework.utils.function.view.ExtraTextViewFunctions.insertAtFocusedPosition
-import com.example.framework.utils.function.view.ExtraTextViewFunctions.showSoftKeyboard
+import java.lang.ref.WeakReference
 import java.math.RoundingMode
 import java.util.Random
 
@@ -159,7 +155,7 @@ fun TextView?.textColor(@ColorRes res: Int) {
 }
 
 /**
- * textview颜色随机
+ * TextView 颜色随机
  */
 fun TextView?.randomTextColor() {
     this ?: return
@@ -171,17 +167,18 @@ fun TextView?.randomTextColor() {
 }
 
 /**
- * 通过 dimens.xml（里面写 pt/dp/sp 都行，AutoSize 适配） 中定义的资源 ID，给 TextView 设置文字大小
- * 不管资源里写的是什么单位，最终都转成像素（PX）给 TextView 用
+ * 通过 dimens.xml（pt/dp/sp 皆可，AutoSize 适配）中定义的资源 ID，给 TextView 设置文字大小，不管资源里写的是什么单位，最终都转成像素（PX）给 TextView 用
  *
  * setTextSize(TypedValue.COMPLEX_UNIT_PX, ...)：
- * 第一个参数 TypedValue.COMPLEX_UNIT_PX 明确告诉系统：“后面的数值单位是像素”。
- * 因此，TextView 会直接使用转换后的像素值设置文字大小。
+ * 第一个参数 TypedValue.COMPLEX_UNIT_PX 明确告诉系统：“后面的数值单位是像素”。因此，TextView 会直接使用转换后的像素值设置文字大小
  *
  * context.resources.getDimension(res)：
- * 从资源中获取尺寸值，自动将资源中定义的单位（dimes用的 pt）转换为 PX（像素）。
- * 举例：若 dimens.xml 中是 <dimen name="textSize12">12pt</dimen>，
- * getDimension 会根据当前设备的屏幕密度，把 12pt 转换为对应的像素值（比如在某设备上可能是 24px）。
+ * 从资源中获取尺寸值，自动将资源中定义的单位（dimes用的 pt）转换为 PX（像素）
+ * 举例：若 dimens.xml 中是 <dimen name="textSize12">12pt</dimen>，则 getDimension(..) 会根据当前设备的屏幕密度，把 12pt 转换为对应的像素值（比如在某设备上可能是 24px）
+ *
+ * 示例：
+ * <dimen name="text_size_title">18pt</dimen>
+ * titleView.textSize(R.dimen.text_size_title)
  */
 fun TextView?.textSize(@DimenRes res: Int) {
     this ?: return
@@ -191,7 +188,13 @@ fun TextView?.textSize(@DimenRes res: Int) {
 /**
  * 项目 UI 还原专用，直接用 pt / dp 计算后的像素
  * 直接接收一个像素值（PX），并将其设置为 TextView 的文字大小
- * 使用扩展函数12.pt传入的话,会以设计图换算后的值为准设置给 TextView 用
+ * 使用扩展函数 12.pt 传入的话，会以设计图换算后的值为准设置给 TextView 用
+ *
+ * 示例：
+ * // 设计稿中的 12dp，经过 AutoSize / 窗口宽度换算后得到 PX
+ * titleView.pxTextSize(12.ptFloat)
+ * // 也可以直接传入已经计算好的像素值
+ * titleView.pxTextSize(36f)
  */
 fun TextView?.pxTextSize(size: Float) {
     this ?: return
@@ -201,6 +204,10 @@ fun TextView?.pxTextSize(size: Float) {
 /**
  * 系统标准 sp 字体（跟随系统设置）
  * 将 value 按 SP 单位，结合当前页面的屏幕参数，转换为 PX
+ *
+ * 示例：
+ * // 按当前页面的屏幕参数，将 16sp 转换为 PX 后设置
+ * titleView.spTextSize(16f)
  */
 fun TextView?.spTextSize(value: Float) {
     this ?: return
@@ -211,10 +218,10 @@ fun TextView?.spTextSize(value: Float) {
 }
 
 /**
- * 给 View 设置上下左右图片
- * drawables集合内引用drawable()扩展函数,加了mutate()安全隔离
+ * 给 TextView 设置上下左右图片
+ * drawables 集合内引用 drawable() 扩展函数，加了 mutate() 安全隔离
  */
-fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, width: Int?, height: Int?, tintColor: Int?) {
+fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, width: Int?, height: Int?, @ColorInt tintColor: Int?) {
     if (this == null || drawables.size != 4) return
     // 图片间距
     drawablePadding?.let {
@@ -226,7 +233,7 @@ fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, 
             drawable?.setBounds(0, 0, width, height)
         }
         if (tintColor != null) {
-            drawable?.setTint(tintColor)
+            drawable?.mutate()?.setTint(tintColor)
         }
     }
     val left = drawables[0]
@@ -241,15 +248,24 @@ fun TextView?.applyDrawable(drawables: Array<Drawable?>, drawablePadding: Int?, 
 }
 
 /**
- * 某些特殊布局如一个输入框最后测有个textview，然后输入框内容又是居中的
- * 通常外层会套一个Framelayout，然后把textview绘制在右侧，但是边距显示会很不正常，
- * 调用当前构造函数修整这种畸形效果,绘制时设置edittext宽度match，textview居左右侧都可以
+ * 如果 TextView 文字带有链接跳转，直接使用此构造函数
  */
-fun TextView?.fixDistance(editText: EditText?) {
-    if (this == null || editText == null) return
-    doOnceAfterLayout {
-        editText.margin(start = it.measuredWidth, end = it.measuredWidth)
-    }
+fun TextView?.applySpannable(spannable: Spannable) {
+    this ?: return
+    text = spannable
+    // 仅按需启用 LinkMovementMethod
+    val hasClickable = spannable.getSpans(0, spannable.length, ClickableSpan::class.java).isNotEmpty()
+    movementMethod = if (hasClickable) LinkMovementMethod.getInstance() else null
+    // 高亮色统一清除
+    clearHighlightColor()
+}
+
+/**
+ * 清除高亮
+ */
+fun TextView?.clearHighlightColor() {
+    this ?: return
+    highlightColor = Color.TRANSPARENT
 }
 
 /**
@@ -307,52 +323,6 @@ fun TextView?.matchText() {
 }
 
 /**
- * 获取textview文字占据的行数 (代码中在设置了text后调取 需要注意如果在list列表的话，数据不宜过多，会造成卡顿)
- * xml中设置属性：
- * android:ellipsize="end"
- * android:maxLines="2"
- */
-inline fun TextView?.getEllipsisCount(crossinline listener: (ellipsisCount: Int) -> Unit = {}) {
-    if (this == null) {
-        listener.invoke(0)
-        return
-    }
-    // 若 TextView 已经完成布局，直接获取省略字符数量
-    doOnceAfterLayout {
-        /**
-         * 当 TextView 刚绑定数据但尚未完成测量，或者文本被设置为空字符串时，lineCount 可能返回 0。
-         * 此时 lineCount - 1 等于 -1，传入 layout?.getEllipsisCount(-1) 会直接抛出 ArrayIndexOutOfBoundsException。
-         * 虽然外层有 layout? 的空安全保护，但 layout 不为 null 且 lineCount == 0 是真实存在的状态，空安全拦不住这个异常
-         */
-        val ellipsisCount = layout?.run {
-            if (lineCount > 0) getEllipsisCount(lineCount - 1) else 0
-        }.orZero
-        listener.invoke(ellipsisCount)
-    }
-}
-
-/**
- * 如果textview文字带有链接跳转，直接使用此构造函数
- */
-fun TextView?.setSpannable(spannable: Spannable) {
-    this ?: return
-    text = spannable
-    // 仅按需启用 LinkMovementMethod
-    val hasClickable = spannable.getSpans(0, spannable.length, ClickableSpan::class.java).isNotEmpty()
-    movementMethod = if (hasClickable) LinkMovementMethod.getInstance() else null
-    // 高亮色统一清除
-    clearHighlightColor()
-}
-
-/**
- * 清除高亮
- */
-fun TextView?.clearHighlightColor() {
-    this ?: return
-    highlightColor = Color.TRANSPARENT
-}
-
-/**
  * 自动跑马灯滚动效果
  * 适用于：标题、超长文本、Toolbar 标题等
  */
@@ -373,44 +343,66 @@ fun TextView?.enableMarquee() {
 }
 
 /**
- * 切换 EditText 的密码可见性（隐藏 ↔ 显示）
- * @return 切换后的状态：true=密码可见，false=密码隐藏
+ * 某些特殊布局如一个输入框最后测有个 TextView，然后输入框内容又是居中的
+ * 通常外层会套一个 FrameLayout，然后把 TextView 绘制在右侧，但是边距显示会很不正常
+ * 调用当前构造函数修整这种畸形效果,绘制时设置 EditText 宽度 match，TextView 居左右侧都可以
  */
-fun EditText?.togglePasswordVisibility(): Boolean {
+fun TextView?.fixDistance(editText: EditText?) {
+    if (this == null || editText == null) return
+    doOnceAfterLayout {
+        editText.margin(start = it.measuredWidth, end = it.measuredWidth)
+    }
+}
+
+/**
+ * 获取 TextView 文字占据的行数 (代码中在设置了 text 后调取 需要注意如果在 list 列表的话，数据不宜过多，会造成卡顿)
+ * xml中设置属性：
+ * android:ellipsize="end"
+ * android:maxLines="2"
+ */
+inline fun TextView?.ellipsisCount(crossinline listener: (ellipsisCount: Int) -> Unit = {}) {
+    if (this == null) {
+        listener.invoke(0)
+        return
+    }
+    // 若 TextView 已经完成布局，直接获取省略字符数量
+    doOnceAfterLayout {
+        /**
+         * 当 TextView 刚绑定数据但尚未完成测量，或者文本被设置为空字符串时，lineCount 可能返回 0。
+         * 此时 lineCount - 1 等于 -1，传入 layout?.getEllipsisCount(-1) 会直接抛出 ArrayIndexOutOfBoundsException。
+         * 虽然外层有 layout? 的空安全保护，但 layout 不为 null 且 lineCount == 0 是真实存在的状态，空安全拦不住这个异常
+         */
+        val ellipsisCount = layout?.run {
+            if (lineCount > 0) getEllipsisCount(lineCount - 1) else 0
+        }.orZero
+        listener.invoke(ellipsisCount)
+    }
+}
+
+/**
+ * 切换 EditText 密码可见状态：明文 ↔ 密文
+ * @return true：切换为密文；false：切换为明文
+ */
+fun EditText?.togglePasswordVisible(): Boolean {
     this ?: return false
-    var isPasswordVisible = false
+    var isCipher = false
     try {
         if (transformationMethod == HideReturnsTransformationMethod.getInstance()) {
             transformationMethod = PasswordTransformationMethod.getInstance()
-            isPasswordVisible = false
+            isCipher = false
         } else {
             transformationMethod = HideReturnsTransformationMethod.getInstance()
-            isPasswordVisible = true
+            isCipher = true
         }
         if (!text.isNullOrEmpty()) {
             setSelection(text.length)
         }
-//        postInvalidate() // 可在子线程执行,多一层判断
+//        postInvalidate() // 子线程执行
         invalidate() // 主线程执行
     } catch (e: Exception) {
         e.printStackTrace()
     }
-    return isPasswordVisible
-}
-
-/**
- * 添加回车时的处理
- */
-fun EditText?.onDone(listener: () -> Unit) {
-    this ?: return
-    setOnEditorActionListener { _, id, _ ->
-        if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_UNSPECIFIED || id == EditorInfo.IME_ACTION_DONE) {
-            listener()
-            hideKeyboard()
-            return@setOnEditorActionListener true
-        }
-        return@setOnEditorActionListener false
-    }
+    return isCipher
 }
 
 /**
@@ -428,7 +420,7 @@ fun EditText?.onDone(listener: () -> Unit) {
  *
  *     fun showInput() {
  *         show()
- *         mBinding?.etContent.showInput()
+ *         mBinding?.etContent.showIme()
  *     }
  *
  *     fun setOnInputListener(listener: ((text: String) -> Unit)) {
@@ -444,20 +436,21 @@ fun EditText?.onDone(listener: () -> Unit) {
  *     <item name="android:backgroundDimEnabled">false</item>
  * </style>
  */
-fun EditText?.showInput(observer: LifecycleOwner) {
+fun EditText?.showIme() {
     this ?: return
+    val owner = getLifecycleOwner() ?: return
     focus()
-    TimerBuilder.schedule(observer, {
-        showSoftKeyboard(context, this)
+    owner.schedule({
+        showSoftInput()
     }, 200)
 }
 
 /**
  * 隐藏软键盘
  */
-fun EditText?.hideKeyboard() {
+fun EditText?.hideIme() {
     this ?: return
-    hideSoftKeyboard(context, this)
+    hideSoftInputFromWindow()
     clearFocus()
 }
 
@@ -467,21 +460,31 @@ fun EditText?.hideKeyboard() {
 fun EditText?.clear() {
     this ?: return
     setText("")
-    hideKeyboard()
+    hideIme()
 }
 
 /**
- * 指定光标插入字符串
+ * 在光标位置插入文本；如果有选中文字，会直接替换选中内容
  */
-fun EditText?.insertAtFocus(string: String) {
-    this ?: return
-    insertAtFocusedPosition(this, string)
+fun EditText.insertAtCursor(text: String) {
+    // 获取光标所在位置
+    val pos = selectionStart
+    // 获取EditText的文字
+    val editable = editableText
+    // 光标所在位置插入文字
+    if (pos in editable.indices) {
+        editable.insert(pos, text)
+    } else {
+        editable.append(text)
+    }
 }
 
 /**
- * 安全选中某个光标
+ * 安全选中光标 / 选中一段文本
+ * @param start 起始位置
+ * @param stop 结束位置；传 null 代表只定位光标
  */
-fun EditText?.setSafeSelection(start: Int, stop: Int? = null) {
+fun EditText?.safeSelection(start: Int, stop: Int? = null) {
     this ?: return
     if (start !in 0..text.length) return
     try {
@@ -499,38 +502,39 @@ fun EditText?.setSafeSelection(start: Int, stop: Int? = null) {
  * 数学计算相关（加减乘除-》取值）
  * EditText.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
  */
-fun EditText?.getNumber(): String {
+fun EditText?.number(): String {
     this ?: return "0"
     return text.toString().ifEmpty { "0" }
 }
 
 fun EditText?.add(number: String?) {
     this ?: return
-    setText(getNumber().add(number))
+    setText(number().add(number))
 }
 
 fun EditText?.subtract(number: String?) {
     this ?: return
-    setText(getNumber().subtract(number))
+    setText(number().subtract(number))
 }
 
 fun EditText?.multiply(number: String?) {
     this ?: return
-    setText(getNumber().multiply(number))
+    setText(number().multiply(number))
 }
 
 fun EditText?.divide(number: String?, scale: Int = 0, roundingMode: RoundingMode = RoundingMode.DOWN) {
     this ?: return
-    setText(getNumber().divide(number, scale, roundingMode))
+    setText(number().divide(number, scale, roundingMode))
 }
 
 fun EditText?.isZero(): Boolean {
     this ?: return false
-    return getNumber() == "0"
+    return number() == "0"
 }
 
 /**
- * 添加EditText的InputFilter
+ * 追加 InputFilter，不会覆盖原有过滤器
+ * @param filterList 待添加的过滤器实例
  */
 fun EditText?.addFilter(vararg filterList: InputFilter) {
     this ?: return
@@ -539,7 +543,8 @@ fun EditText?.addFilter(vararg filterList: InputFilter) {
 }
 
 /**
- * 去除EditText的InputFilter
+ * 追加 InputFilter，不会覆盖原有过滤器
+ * @param filterClasses 待添加的过滤器实例
  */
 fun EditText?.removeFilter(vararg filterClasses: Class<out InputFilter>) {
     this ?: return
@@ -554,6 +559,10 @@ fun EditText?.removeFilter(vararg filterClasses: Class<out InputFilter>) {
     filters = newFilters.toTypedArray()
 }
 
+/**
+ * 自定义条件移除 InputFilter【内部】
+ * @param func 返回 true 代表该 Filter 需要被删掉
+ */
 internal fun EditText?.removeFilter(func: (InputFilter) -> Boolean) {
     this ?: return
     // 安全获取当前筛选器列表（null 兜底为空列表）
@@ -565,12 +574,34 @@ internal fun EditText?.removeFilter(func: (InputFilter) -> Boolean) {
 }
 
 /**
- * EditText不允许输入空格
+ * 手机号格式化：自动四位加空格
+ * 注意：获取文本时自带空格，取值记得 replace(" ", "")
+ * 1) 清除旧的 LengthFilter，避免冲突
+ * 2) 最大限制 13 位（纯数字手机号）
+ * 3) 输入类型为电话键盘
+ * 4) 绑定生命周期，页面销毁自动移除 TextWatcher
  */
-fun EditText?.spaceLimit() {
+fun EditText.phoneSpaceLimit() {
+    // 移除旧长度限制过滤器，防止重复冲突
+    removeFilter { it is InputFilter.LengthFilter }
+    // 最大 13 位
+    addFilter(InputFilter.LengthFilter(13))
+    // 电话输入键盘
+    inputType = InputType.TYPE_CLASS_PHONE
+    val watcher = SpaceTextWatcher(WeakReference(this))
+    addTextChangedListener(watcher)
+    getLifecycleOwner()?.lifecycle?.doOnDestroy {
+        removeTextChangedListener(watcher)
+    }
+}
+
+/**
+ * EditText 不允许输入空格
+ */
+fun EditText?.spaceLimit(isIncludeExtraSpace: Boolean = false) {
     this ?: return
     removeFilter { it is SpaceInputFilter }
-    addFilter(SpaceInputFilter())
+    addFilter(SpaceInputFilter(isIncludeExtraSpace))
 }
 
 /**
@@ -604,14 +635,14 @@ fun EditText?.emojiLimit() {
 /**
  * 限制只能输入中文和英文数字和符号
  */
-fun EditText?.chineseLimit() {
+fun EditText?.cjkLetterDigitUnderlineLimit() {
     this ?: return
-    removeFilter { it is ChineseCharFilter }
-    addFilter(ChineseCharFilter())
+    removeFilter { it is CjkLetterDigitUnderlineFilter }
+    addFilter(CjkLetterDigitUnderlineFilter())
 }
 
 /**
- * EditText输入金额小数限制
+ * EditText 输入金额小数限制
  */
 fun EditText?.decimalLimit(decimalPoint: Int = 2) {
     this ?: return
@@ -624,7 +655,7 @@ fun EditText?.decimalLimit(decimalPoint: Int = 2) {
 }
 
 /**
- * 设置EditText输入的最大长度
+ * 设置 EditText 输入的最大长度
  */
 fun EditText?.maxLimit(maxLength: Int) {
     this ?: return
@@ -633,7 +664,7 @@ fun EditText?.maxLimit(maxLength: Int) {
 }
 
 /**
- * 设置EditText输入数值的最大值
+ * 设置 EditText 输入数值的最大值
  */
 fun EditText?.maxLimit(maxLength: Int, maxDecimal: Int) {
     this ?: return
@@ -643,30 +674,81 @@ fun EditText?.maxLimit(maxLength: Int, maxDecimal: Int) {
 }
 
 /**
- * 设置输出格式
+ * 按业务编码设置输入类型 [参考 TextView 内 getInputType() 方法]
  */
 fun EditText?.inputType(inputType: Int) {
     this ?: return
-    EditTextUtil.setInputType(this, inputType)
+    setInputType(
+        when (inputType) {
+            // text
+            0 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+            // textPassword
+            1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            // phone
+            2 -> InputType.TYPE_CLASS_PHONE
+            // number
+            3 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_NORMAL
+            // rate,numberDecimal
+            9, 4 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            // email
+            5 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            // idcard,textVisiblePassword
+            8, 6 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            // money
+            7 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+            // text
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+        }
+    )
 }
 
 /**
- * 设置按键格式
+ * 设置输入法回车按键样式
  */
 fun EditText?.imeOptions(imeOptions: Int) {
     this ?: return
-    EditTextUtil.setImeOptions(this, imeOptions)
+    setImeOptions(
+        when (imeOptions) {
+            0 -> EditorInfo.IME_ACTION_DONE
+            1 -> EditorInfo.IME_ACTION_GO
+            2 -> EditorInfo.IME_ACTION_NEXT
+            3 -> EditorInfo.IME_ACTION_NONE
+            4 -> EditorInfo.IME_ACTION_PREVIOUS
+            5 -> EditorInfo.IME_ACTION_SEARCH
+            6 -> EditorInfo.IME_ACTION_SEND
+            7 -> EditorInfo.IME_ACTION_UNSPECIFIED
+            else -> EditorInfo.IME_ACTION_DONE
+        }
+    )
 }
 
 /**
- * 屏蔽页面中的edit输入框的弹出
+ * 添加回车时的处理
  */
-fun Activity?.inputHidden(vararg edits: EditText?): ArrayList<EditText?>? {
+inline fun EditText?.onDone(crossinline listener: () -> Unit) {
+    this ?: return
+    setOnEditorActionListener { _, id, _ ->
+        if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_UNSPECIFIED || id == EditorInfo.IME_ACTION_DONE) {
+            listener()
+            hideIme()
+            return@setOnEditorActionListener true
+        }
+        return@setOnEditorActionListener false
+    }
+}
+
+/**
+ * 禁止指定 EditText 获取焦点时自动弹出软键盘
+ * 注意：
+ * 1) SOFT_INPUT_STATE_ALWAYS_HIDDEN 是窗口全局策略，会影响本页面其他输入框；不需要全局控制可以删掉这一行
+ * 2) showSoftInputOnFocus 正式公开于 API 26；低于 26 使用反射兜底，部分厂商 ROM 可能失效
+ */
+fun Activity?.hideSoftInputOnFocus(vararg edits: EditText?): ArrayList<EditText?>? {
     this ?: return null
     val list = listOf(*edits)
-    // 建立对应的绑定关系，让edittext不再弹出系统的输入框
+    // 建立对应的绑定关系，让 EditText 不再弹出系统的输入框
     window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-    // api26+的版本已经公开了setShowSoftInputOnFocus,不再需要反射
+    // api26+的版本已经公开了 setShowSoftInputOnFocus 不再需要反射
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         list.forEach { editText ->
             editText?.showSoftInputOnFocus = false
@@ -676,7 +758,9 @@ fun Activity?.inputHidden(vararg edits: EditText?): ArrayList<EditText?>? {
             val method = EditText::class.java.getMethod("setShowSoftInputOnFocus", Boolean::class.javaPrimitiveType)
             method.isAccessible = true
             list.forEach { editText ->
-                editText?.let { method.invoke(it, false) }
+                editText?.let {
+                    method.invoke(it, false)
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -699,7 +783,7 @@ fun CheckBox?.checked(checked: Boolean) {
 }
 
 /**
- * 获取RadioButton
+ * 获取 RadioButton
  */
 fun RadioGroup?.button(index: Int): RadioButton? {
     this ?: return null
@@ -719,7 +803,7 @@ fun RadioButton?.checked(checked: Boolean) {
 fun RadioGroup?.checkedIndex(): Int {
     this ?: return 0
     var ids = 0
-    for (index in 0 until childCount.orZero) {
+    for (index in 0 until childCount) {
         if (button(index)?.isChecked.orFalse) {
             ids = index
             break
@@ -729,7 +813,7 @@ fun RadioGroup?.checkedIndex(): Int {
 }
 
 /**
- * 由于RadioGroup继承的是线性布局，故而是不能自动换行的
+ * 由于 RadioGroup 继承的是线性布局，故而是不能自动换行的
  * 所以如果碰到单选需要换行的选项界面，采用约束布局绘制，获取其中的child进行强转换
  */
 fun ConstraintLayout?.button(index: Int): RadioButton? {
@@ -748,7 +832,7 @@ fun ConstraintLayout?.checked(index: Int, checked: Boolean) {
 fun ConstraintLayout?.checkedIndex(): Int {
     this ?: return 0
     var ids = 0
-    for (index in 0 until childCount.orZero) {
+    for (index in 0 until childCount) {
         if (button(index)?.isChecked.orFalse) {
             ids = index
             break
@@ -759,7 +843,7 @@ fun ConstraintLayout?.checkedIndex(): Int {
 
 fun ConstraintLayout?.setOnCheckedChangeListener(listener: (index: Int) -> Unit = {}) {
     this ?: return
-    for (index in 0 until childCount.orZero) {
+    for (index in 0 until childCount) {
         button(index)?.click {
             checked(index, true)
             listener.invoke(index)
@@ -768,7 +852,7 @@ fun ConstraintLayout?.setOnCheckedChangeListener(listener: (index: Int) -> Unit 
 }
 
 /**
- * 简易Edittext监听
+ * 简易 EditText 监听
  */
 fun OnMultiTextWatcher.textWatchers(vararg views: EditText) {
     for (view in views) {
@@ -777,7 +861,7 @@ fun OnMultiTextWatcher.textWatchers(vararg views: EditText) {
 }
 
 /**
- * 简易的输入监听
+ * 简易 EditText 输入监听
  */
 interface OnMultiTextWatcher : TextWatcher {
     override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {
@@ -787,43 +871,5 @@ interface OnMultiTextWatcher : TextWatcher {
     }
 
     override fun afterTextChanged(s: Editable) {
-    }
-}
-
-object ExtraTextViewFunctions {
-
-    /**
-     * 弹出软键盘
-     */
-    fun showSoftKeyboard(context: Context, view: View) {
-        val inputManager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        inputManager?.showSoftInput(view, 0)
-    }
-
-    /**
-     * 隐藏软键盘(可用于Activity，Fragment)
-     */
-    fun hideSoftKeyboard(context: Context, view: View) {
-        val inputMethodManager = context.getSystemService(Activity.INPUT_METHOD_SERVICE) as? InputMethodManager
-        inputMethodManager?.hideSoftInputFromWindow(view.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-    }
-
-    /**
-     * 实现将扫描结果插入在EditText光标处
-     * @param editText
-     * @param index 获取光标所在位置
-     * @param text 插入的文本
-     */
-    fun insertAtFocusedPosition(editText: EditText, text: String) {
-        // 获取光标所在位置
-        val index = editText.selectionStart
-        // 获取EditText的文字
-        val edit = editText.editableText
-        if (index in edit.indices) {
-            // 光标所在位置插入文字
-            edit.insert(index, text)
-        } else {
-            edit.append(text)
-        }
     }
 }

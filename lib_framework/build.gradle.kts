@@ -59,4 +59,6 @@ dependencies {
     api(libs.bundles.androidx.general.core)
     // 其余谷歌官方库
     api(libs.bundles.google.extensions)
+    // emoji扩展
+    implementation(libs.emoji)
 }

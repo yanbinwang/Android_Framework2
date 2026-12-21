@@ -19,11 +19,10 @@ class SelectItemHolder(parent: ViewGroup, item: String?, index: Int, @ColorRes b
     internal var onItemClick: ((item: String?, index: Int) -> Unit)? = null
 
     init {
-        val txt = item.orNoData()
-        binding.tvLabel.text = txt
+        binding.tvLabel.text = item.orNoData()
         binding.tvLabel.background(bgColor)
         binding.root.click {
-            onItemClick?.invoke(txt, index)
+            onItemClick?.invoke(item, index)
         }
     }
 
