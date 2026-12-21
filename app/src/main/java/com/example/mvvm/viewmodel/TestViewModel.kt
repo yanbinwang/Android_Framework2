@@ -13,16 +13,15 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.viewModelScope
 import cn.bingoogolapple.qrcode.zxing.QRCodeEncoder
 import com.example.common.base.bridge.BaseViewModel
-import com.example.common.base.bridge.async
 import com.example.common.base.bridge.launch
 import com.example.common.network.CommonApi
 import com.example.common.network.repository.request
 import com.example.common.network.repository.requestAffair
 import com.example.common.network.repository.safeAs
 import com.example.common.network.repository.withHandling
-import com.example.common.utils.builder.toast
 import com.example.common.utils.builder.suspendingSavePic
 import com.example.common.utils.builder.suspendingSaveView
+import com.example.common.utils.builder.toast
 import com.example.common.utils.function.decodeAsset
 import com.example.common.utils.function.decodeOriginalDimensions
 import com.example.common.utils.function.decodeResource

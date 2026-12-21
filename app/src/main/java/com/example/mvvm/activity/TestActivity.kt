@@ -6,6 +6,7 @@ import android.view.View.OnClickListener
 import com.example.common.base.BaseActivity
 import com.example.common.config.RouterPath
 import com.example.common.utils.builder.toast
+import com.example.common.utils.function.deleteFile
 import com.example.common.utils.function.insertImageResolver
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.clicks
@@ -26,13 +27,13 @@ class TestActivity : BaseActivity<ActivityTestBinding>() ,OnClickListener{
     override fun initView(savedInstanceState: Bundle?) {
         super.initView(savedInstanceState)
         mBinding?.titleRoot?.setLeftButton(R.mipmap.ic_btn_back2)?.bind(this)
-        camera.bind(mBinding?.camera)
+        mBinding?.camera?.let { camera.bind(it) }
     }
 
     override fun initEvent() {
         super.initEvent()
         clicks(mBinding?.ivTake, mBinding?.flFlash, mBinding?.flSwitch)
-        camera.setOnTakePictureListener(object : CameraHelper.OnTakePictureListener {
+        camera.setOnCameraListener(object : CameraHelper.OnCameraListener {
             override fun onShutter() {
                 mBinding?.mask?.onShutter()
                 mBinding?.ivTake.disable()
@@ -43,6 +44,7 @@ class TestActivity : BaseActivity<ActivityTestBinding>() ,OnClickListener{
                     "拍摄完成".toast()
                 } else {
                     R.string.responseError.toast()
+                    sourcePath.deleteFile()
                 }
                 mBinding?.ivTake.enable()
             }
