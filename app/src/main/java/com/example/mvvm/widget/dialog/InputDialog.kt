@@ -7,6 +7,7 @@ import androidx.fragment.app.FragmentActivity
 import com.example.common.base.BaseDialog
 import com.example.framework.utils.function.view.clear
 import com.example.framework.utils.function.view.click
+import com.example.framework.utils.function.view.hideIme
 import com.example.framework.utils.function.view.showIme
 import com.example.framework.utils.function.view.text
 import com.example.mvvm.R
@@ -21,24 +22,32 @@ class InputDialog(activity: FragmentActivity) : BaseDialog<ViewDialogInputBindin
     init {
         setDialogCancelable(true)
         mBinding?.tvSend.click {
-            hideIme()
+            submit()
         }
     }
 
     fun showIme() {
-//        show()
         mBinding?.etContent.showIme()
     }
 
     fun hideIme() {
+        mBinding?.etContent.hideIme()
+    }
+
+    /**
+     * 点击确定后的统一处理：
+     * 1) 提交输入内容
+     * 2) 清理输入内容和输入法
+     * 3) 关闭 Dialog
+     */
+    fun submit() {
         listener?.invoke(mBinding?.etContent.text())
         mBinding?.etContent.clear()
         dismiss()
     }
 
     fun setOnWindowInsetsChanged(insets: WindowInsetsCompat) {
-        val imeType = WindowInsetsCompat.Type.ime()
-        val isImeVisible = insets.isVisible(imeType)
+        val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
         if (!isImeVisible) {
             hideIme()
         }
