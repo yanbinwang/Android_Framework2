@@ -453,6 +453,41 @@ fun <T : View> View.findParentOfType(clazz: Class<T>): T? {
 }
 
 /**
+ * View 完成附加到窗口后执行一次性回调
+ * 1) 已附加：立即执行回调
+ * 2) 未附加：注册监听，在 onViewAttachedToWindow 后执行并移除
+ * 3) 中途 detach：移除监听，不会继续等待
+ * @param listener 附加到窗口后的回调
+ */
+inline fun <T : View> T?.doOnAttach(crossinline listener: (T) -> Unit) {
+    if (this == null) return
+    val targetView = this
+    val hostAct = targetView.context as? Activity
+    // 如果视图已经附加到窗口，直接调用回调函数
+    if (targetView.isAttachedToWindow) {
+        listener(targetView)
+        return
+    }
+    // 如果视图还未附加到窗口，添加监听
+    targetView.addOnAttachStateChangeListener(
+        object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                // View 归属的 Activity 已经销毁，不再执行业务回调
+                if (hostAct?.isDestroyed == true || hostAct?.isFinishing == true) {
+                    return
+                }
+                listener(targetView)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+            }
+        }
+    )
+}
+
+/**
  * 在 layout 完毕之后进行计算处理
  */
 inline fun <T : View> T?.doOnceAfterLayout(crossinline listener: (T) -> Unit) {
@@ -539,8 +574,10 @@ fun View?.getScreenLocation(): IntArray {
  */
 fun View?.showSoftInput(flags: Int = 0) {
     if (this == null) return
-    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.showSoftInput(this, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
+    doOnAttach {
+        val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(this, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
+    }
 }
 
 /**
@@ -550,11 +587,9 @@ fun View?.showSoftInput(flags: Int = 0) {
  */
 fun View?.showSoftInputCompat(window: Window) {
     this ?: return
-    if (isAttachedToWindow) {
+    doOnAttach {
         val controller = WindowCompat.getInsetsController(window, this)
         controller.show(WindowInsetsCompat.Type.ime())
-    } else {
-        showSoftInput()
     }
 }
 
@@ -574,8 +609,10 @@ fun View?.showSoftInputCompat(window: Window) {
  */
 fun View?.hideSoftInputFromWindow(flags: Int = 0) {
     if (this == null) return
-    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.hideSoftInputFromWindow(windowToken, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
+    doOnAttach {
+        val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(windowToken, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else flags)
+    }
 }
 
 /**
@@ -583,11 +620,9 @@ fun View?.hideSoftInputFromWindow(flags: Int = 0) {
  */
 fun View?.hideSoftInputCompat(window: Window) {
     this ?: return
-    if (isAttachedToWindow) {
+    doOnAttach {
         val controller = WindowCompat.getInsetsController(window, this)
         controller.hide(WindowInsetsCompat.Type.ime())
-    } else {
-        hideSoftInputFromWindow()
     }
 }
 
