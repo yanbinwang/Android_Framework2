@@ -636,10 +636,12 @@ fun View?.hideSoftInputCompat(window: Window) {
  */
 fun View?.toggleSoftInput(showFlags: Int = 0, hideFlags: Int = 0) {
     this ?: return
-    val relShowFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else showFlags
-    val relHideFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else hideFlags
-    val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.toggleSoftInput(relShowFlags, relHideFlags)
+    doOnAttach {
+        val relShowFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else showFlags
+        val relHideFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) 0 else hideFlags
+        val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.toggleSoftInput(relShowFlags, relHideFlags)
+    }
 }
 
 /**
@@ -652,12 +654,14 @@ fun View?.toggleSoftInput(showFlags: Int = 0, hideFlags: Int = 0) {
  */
 fun View?.toggleSoftInputCompat(window: Window) {
     this ?: return
-    val insets = ViewCompat.getRootWindowInsets(this)
-    val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
-    if (imeVisible) {
-        hideSoftInputCompat(window)
-    } else {
-        showSoftInputCompat(window)
+    doOnAttach {
+        val insets = ViewCompat.getRootWindowInsets(this)
+        val imeVisible = insets?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (imeVisible) {
+            hideSoftInputCompat(window)
+        } else {
+            showSoftInputCompat(window)
+        }
     }
 }
 
