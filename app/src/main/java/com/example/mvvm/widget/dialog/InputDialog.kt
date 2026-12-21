@@ -7,31 +7,30 @@ import androidx.fragment.app.FragmentActivity
 import com.example.common.base.BaseDialog
 import com.example.framework.utils.function.view.clear
 import com.example.framework.utils.function.view.click
-import com.example.framework.utils.function.view.gone
-import com.example.framework.utils.function.view.showInput
+import com.example.framework.utils.function.view.showIme
 import com.example.framework.utils.function.view.text
-import com.example.framework.utils.function.view.visible
 import com.example.mvvm.R
 import com.example.mvvm.databinding.ViewDialogInputBinding
 
 /**
  * 底部输入框
  */
-class InputDialog(private val activity: FragmentActivity) : BaseDialog<ViewDialogInputBinding>(activity, R.style.InputDialogStyle, MATCH_PARENT, 60, BOTTOM, false) {
+class InputDialog(activity: FragmentActivity) : BaseDialog<ViewDialogInputBinding>(activity, R.style.InputDialogStyle, MATCH_PARENT, 60, BOTTOM, false) {
     private var listener: ((text: String) -> Unit)? = null
 
     init {
+        setDialogCancelable(true)
         mBinding?.tvSend.click {
-            dismissInput()
+            hideIme()
         }
     }
 
-    fun showInput() {
+    fun showIme() {
         show()
-        mBinding?.etContent.showInput(activity)
+        mBinding?.etContent.showIme()
     }
 
-    private fun dismissInput() {
+    fun hideIme() {
         listener?.invoke(mBinding?.etContent.text())
         mBinding?.etContent.clear()
         dismiss()
@@ -41,7 +40,7 @@ class InputDialog(private val activity: FragmentActivity) : BaseDialog<ViewDialo
         val imeType = WindowInsetsCompat.Type.ime()
         val isImeVisible = insets.isVisible(imeType)
         if (!isImeVisible) {
-            dismissInput()
+            hideIme()
         }
     }
 

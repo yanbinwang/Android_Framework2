@@ -21,7 +21,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>() {
             input.setOnWindowInsetsChanged(it)
         }
         mBinding?.flInput.click {
-            input.showInput()
+            input.showIme()
         }
         mBinding?.tvCountry.click {
             navigation(RouterPath.CountryActivity)

@@ -25,10 +25,6 @@ import com.example.common.config.Constants.SOCKET_DEAL_URL
 import com.example.common.config.Constants.SOCKET_FUNDS_URL
 import com.example.common.config.RouterPath
 import com.example.common.config.ServerConfig
-import com.example.common.network.socket.SocketEventCode.EVENT_SOCKET_ADVERTISE
-import com.example.common.network.socket.SocketEventCode.EVENT_SOCKET_DEAL
-import com.example.common.network.socket.SocketEventCode.EVENT_SOCKET_FUNDS
-import com.example.common.network.socket.topic.WebSocketTopic
 import com.example.common.utils.NetWorkUtil
 import com.example.common.utils.ScreenUtil.shouldUseWhiteSystemBarsForRes
 import com.example.common.utils.builder.SnackBarBuilder
@@ -133,8 +129,6 @@ abstract class BaseApplication : Application() {
         // 全局toast/snackbar
         initToast()
         initSnackBar()
-        // 初始化socket
-        initSocket()
         // 全局进程
         initLifecycle()
         // 初始化友盟/人脸识别 -> 延后
@@ -241,20 +235,6 @@ abstract class BaseApplication : Application() {
             snackBarAction.textSize(R.dimen.textSize12)
         }
         return snackBar
-    }
-
-    private fun initSocket() {
-        WebSocketTopic.setOnProxyListener { url, data ->
-            val payload = data?.payload
-            when (url) {
-                SOCKET_DEAL_URL -> EVENT_SOCKET_DEAL.post(payload)
-                SOCKET_ADVERTISE_URL -> EVENT_SOCKET_ADVERTISE.post(payload)
-                SOCKET_FUNDS_URL -> EVENT_SOCKET_FUNDS.post(payload)
-            }
-        }
-        WebSocketTopic.setOnMessageListener {
-
-        }
     }
 
     /**
