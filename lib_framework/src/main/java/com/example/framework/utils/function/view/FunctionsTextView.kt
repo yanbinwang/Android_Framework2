@@ -407,27 +407,43 @@ fun EditText?.togglePasswordVisible(): Boolean {
 
 /**
  * 弹出软键盘并获取焦点
- * class InputDialog(mContext: Context) : BaseDialog<ViewDialogInputBinding>(mContext, MATCH_PARENT, 60, BOTTOM, R.style.InputDialogStyle, false, false) {
- *     private var listener: ((text: String) -> Unit)? = null
+ * class InputDialog(activity: FragmentActivity) : BaseDialog<ViewDialogInputBinding>(activity, R.style.InputDialogStyle, MATCH_PARENT, 60, BOTTOM, false) {
+ *   private var listener: ((text: String) -> Unit)? = null
  *
- *     init {
- *         mBinding?.tvSend.click {
- *             listener?.invoke(mBinding?.etContent.text())
- *             mBinding?.etContent.clear()
- *             dismiss()
- *         }
- *     }
+ *   init {
+ *      setDialogCancelable(true)
+ *      mBinding?.tvSend.click {
+ *        submit()
+ *      }
+ *   }
  *
- *     fun showInput() {
- *         show()
- *         mBinding?.etContent.showIme()
- *     }
+ *   fun showIme() {
+ *      mBinding?.etContent.showIme()
+ *   }
  *
- *     fun setOnInputListener(listener: ((text: String) -> Unit)) {
- *         this.listener = listener
- *     }
+ *   fun hideIme() {
+ *      mBinding?.etContent.hideIme()
+ *   }
+ *
+ *   fun submit() {
+ *      listener?.invoke(mBinding?.etContent.text())
+ *      mBinding?.etContent.clear()
+ *      dismiss()
+ *   }
+ *
+ *   fun setOnWindowInsetsChanged(insets: WindowInsetsCompat) {
+ *      val isImeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+ *      if (!isImeVisible) {
+ *        hideIme()
+ *      }
+ *   }
+ *
+ *   fun setOnInputListener(listener: ((text: String) -> Unit)) {
+ *      this.listener = listener
+ *   }
  *
  * }
+ *
  * <style name="InputDialogStyle" parent="android:Theme.Dialog">
  *     <item name="android:windowBackground">@android:color/transparent</item>
  *     <item name="android:windowNoTitle">true</item>
