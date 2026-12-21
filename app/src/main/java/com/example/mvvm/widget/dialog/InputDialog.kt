@@ -26,7 +26,7 @@ class InputDialog(activity: FragmentActivity) : BaseDialog<ViewDialogInputBindin
     }
 
     fun showIme() {
-        show()
+//        show()
         mBinding?.etContent.showIme()
     }
 
