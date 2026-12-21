@@ -181,7 +181,7 @@ class CodeInput @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     fun focusNow(owner: LifecycleOwner) {
         doOnceAfterLayout {
             (getChildAt(0) as? EditText)?.let {
-                it.showIme(owner)
+                it.showIme()
                 it.requestFocus()
             }
         }
