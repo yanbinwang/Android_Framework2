@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
+import androidx.core.net.toFile
 import androidx.core.net.toUri
 import com.example.common.BaseApplication
 import com.example.framework.utils.function.value.orFalse
@@ -612,7 +613,12 @@ fun String?.getFileFromUri(context: Context?): File? {
     return when {
         // file:// 协议：本地文件（私有/低版本公共目录）
         uri.scheme == "file" -> {
-            File(this).takeIf {
+//            File(this).takeIf {
+//                it.exists() && it.canRead()
+//            }
+            runCatching {
+                uri.toFile()
+            }.getOrNull()?.takeIf {
                 it.exists() && it.canRead()
             }
         }
@@ -636,8 +642,8 @@ fun String?.getFileFromUri(context: Context?): File? {
                 else -> getFileFromCommonContent(appContext, uri)
             }
         }
-        // document:// 协议：文件管理器选择的文件（SAF框架）
-        DocumentsContract.isDocumentUri(context, uri) -> {
+        // document:// 协议：文件管理器选择的文件（SAF 框架）
+        DocumentsContract.isDocumentUri(appContext, uri) -> {
             getFileFromDocumentUri(appContext, uri)
         }
         // 其他协议（如android.resource://）：无法转 File，返回 null
@@ -743,10 +749,11 @@ private fun getFileFromCommonContent(context: Context, uri: Uri): File? {
  * 适配 document:// 协议文件
  */
 private fun getFileFromDocumentUri(context: Context, uri: Uri): File? {
-    val docId = DocumentsContract.getDocumentId(uri)
     return when (uri.authority) {
+        // 只处理 MediaStore 媒体文档
         "com.android.providers.media.documents" -> {
-            val split = docId.split(":")
+            val documentId = DocumentsContract.getDocumentId(uri)
+            val split = documentId.split(":")
             if (split.size < 2) return null
             val mediaUri = when (split[0]) {
                 "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
