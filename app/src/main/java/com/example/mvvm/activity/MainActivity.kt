@@ -19,10 +19,11 @@ import com.example.common.config.RouterPath
 import com.example.common.utils.builder.toast
 import com.example.common.utils.function.drawable
 import com.example.common.utils.function.getFileFromUri
+import com.example.common.utils.function.getRealSourceSuffix
 import com.example.common.utils.function.getStatusBarHeight
 import com.example.common.utils.function.intentParcelableArrayList
-import com.example.common.utils.function.jumpToAppInfoSetting
 import com.example.common.utils.function.pt
+import com.example.common.utils.function.pullUpAlbum
 import com.example.common.utils.toJson
 import com.example.common.utils.toList
 import com.example.common.utils.toObj
@@ -624,10 +625,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), EditTextImpl {
                 val tempUri = it.data?.data
                 val tempFile = tempUri.getFileFromUri(this)
                 tempFile?.absolutePath.toast()
-//                if (tempFile != null) {
-//                    // 获取源文件的真实后缀（比如从Uri/文件名解析）
-//                    tempUri.getRealSourceSuffix(this).shortToast()
-//                }
+                "文件路径:${tempFile?.absolutePath}\n文件后缀:${tempUri.getRealSourceSuffix(this)}".logA("wyb")
             }
             if (it.resultCode == RESULT_FINISH) {
 //                val list = it.data?.getExtra(Extra.BUNDLE_LIST,ArrayList::class.java) as? ArrayList<TestBean>
@@ -646,7 +644,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), EditTextImpl {
 //            } else {
 //                "当前系统版本不支持画中画".toast()
 //            }
-            navigation(RouterPath.TouchActivity, Extra.RESULT_CODE to RESULT_FINISH)
+//            navigation(RouterPath.TouchActivity, Extra.RESULT_CODE to RESULT_FINISH)
 //            mActivityResult.pullUpAlbum()
             val allHaveList = localUsers.syncDiffWith(serverUsers,{localItem, serverItem ->
                 localItem.id == serverItem.id
@@ -710,18 +708,19 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), EditTextImpl {
 //            navigation(RouterPath.TestActivity2)
 //            it.rotate()
 //            mBinding?.finder?.onShutter()
-//            mPermission.requestPermissions { isGranted, _ ->
-//                if (isGranted) {
-////                    pullUpImage()
-////                    gallery.takePicture(true){
-////                        it.shortToast()
-////                    }
+            mPermission.requestPermissions { isGranted, _ ->
+                if (isGranted) {
+                    mActivityResult.pullUpAlbum()
+//                    pullUpImage()
+//                    gallery.takePicture(true){
+//                        it.toast()
+//                    }
 //                    gallery.videoMultipleSelection()
-////                    gallery.imageSelection(hasDurban = true)
-////                    gallery.imageMultipleSelection(true)
-////                    navigation(ARouterPath.TestActivity)
-//                }
-//            }
+//                    gallery.imageSelection(hasDurban = true)
+//                    gallery.imageMultipleSelection(true)
+//                    navigation(ARouterPath.TestActivity)
+                }
+            }
 //            testDialog.show()
 //            "fdsfsddsfsdfds".snackBar(it, action = snackBarAction("取消", R.color.cast_expanded_controller_ad_break_marker_color) {
 //                "啊啊啊啊啊".toast()
