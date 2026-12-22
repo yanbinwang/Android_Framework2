@@ -42,11 +42,12 @@ open class NativeIndicator(observer: LifecycleOwner, tab: TabLayout?, tabTitle: 
         return ItemTabBinding.bind(getContext().inflate(R.layout.item_tab))
     }
 
-    override fun onBindView(mBinding: ItemTabBinding?, item: String?, selected: Boolean, index: Int) {
+    override fun onBindView(itemBinding: ItemTabBinding?, item: String?, selected: Boolean, index: Int) {
+        item ?: return
         if(null == itemRenderer) {
-            mBinding?.tvTitle.setTabTheme(item, selected)
+            itemBinding?.tvTitle.setTabTheme(item, selected)
         } else {
-            itemRenderer?.invoke(mBinding, item, selected, index)
+            itemRenderer?.invoke(itemBinding, item, selected, index)
         }
     }
 
