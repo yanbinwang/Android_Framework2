@@ -37,6 +37,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>() {
                 mBinding?.flInput.enable()
                 input.showIme()
             }
+
+            override fun onDialogDismiss() {
+                super.onDialogDismiss()
+                mBinding?.tvContent?.text = input.content()
+            }
         })
     }
 }

@@ -41,9 +41,13 @@ class InputDialog(activity: FragmentActivity) : BaseDialog<ViewDialogInputBindin
      * 3) 关闭 Dialog
      */
     fun submit() {
-        listener?.invoke(mBinding?.etContent.text())
+        listener?.invoke(content())
         mBinding?.etContent.clear()
         dismiss()
+    }
+
+    fun content(): String {
+        return mBinding?.etContent.text()
     }
 
     fun setOnWindowInsetsChanged(insets: WindowInsetsCompat) {

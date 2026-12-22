@@ -30,6 +30,7 @@
                 android:background="@drawable/shape_r20_grey">
 
                 <TextView
+                    android:id="@+id/tv_content"
                     android:layout_width="0pt"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
