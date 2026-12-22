@@ -131,7 +131,7 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
     private var allowedJob: Job? = null // 允许协程
     private var selectJob: Job? = null // 选中协程
     private var clickActions = ConcurrentHashMap<Int, (() -> Unit)>()
-    private val tabViews by lazy { SparseArray<VDB>() }
+    private val mTabViews = SparseArray<VDB>()
     private val mContext get() = tab?.context ?: BaseApplication.instance.applicationContext // 整体上下文
     private val mCurrentItem get() = tab?.selectedTabPosition.orZero // 当前选中下标
     private val mTabCount get() = tab?.tabCount.orZero // 当前需要管理的总长度
@@ -157,7 +157,7 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
             tab?.customView ?: return
             tab.position.apply {
                 // 子tab状态回调
-                setBindView(tabViews[this], tabList.safeGet(this), selected, this)
+                setBindView(mTabViews[this], tabList.safeGet(this), selected, this)
                 // 下标对应的fragment显示,只有manager需要手动切，viewpager2在绑定时就已经实现了切换
                 if (selected && 0 == bindMode) builder?.commit(this)
             }
@@ -184,8 +184,8 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
              * if (oldSelected != null && oldSelected == selected) return
              * root.setTag(R.id.theme_tab_selected, selected)
              */
-            for(index in 0 until tabViews.size()) {
-                setBindView(tabViews[index], tabList.safeGet(index), index == i, index)
+            for(index in 0 until mTabViews.size()) {
+                setBindView(mTabViews[index], tabList.safeGet(index), index == i, index)
             }
             // 选中当前页面
             if (0 == bindMode) builder?.commit(i)
@@ -272,7 +272,7 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
         for (i in 0 until mTabCount) {
             tab?.getTabAt(i)?.apply {
                 val bindView = getBindView()
-                if (tabViews[i] == null) tabViews.put(i, bindView)
+                if (mTabViews[i] == null) mTabViews.put(i, bindView)
                 customView = bindView.root
                 customView.size(WRAP_CONTENT, MATCH_PARENT)
                 view.isLongClickable = false
@@ -296,23 +296,23 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
      * 在重建和销毁时都必须调用
      */
     private fun releaseTabViews() {
-        tabViews.forEach { _, value ->
+        mTabViews.forEach { _, value ->
             value.unbind()
         }
-        tabViews.clear()
+        mTabViews.clear()
     }
 
     /**
      * 设置每个 Tab 返回值
      */
-    private fun setBindView(mBinding: VDB?, item: T?, selected: Boolean, index: Int) {
+    private fun setBindView(itemBinding: VDB?, item: T?, selected: Boolean, index: Int) {
         if (hasAction) {
             val tabSelectedKey = R.id.theme_tab_selected_tag
-            val oldSelected = mBinding?.root?.getTag(tabSelectedKey) as? Boolean
+            val oldSelected = itemBinding?.root?.getTag(tabSelectedKey) as? Boolean
             if (oldSelected != null && oldSelected == selected) return
-            mBinding?.root?.setTag(tabSelectedKey, selected)
+            itemBinding?.root?.setTag(tabSelectedKey, selected)
         }
-        onBindView(mBinding, item, selected, index)
+        onBindView(itemBinding, item, selected, index)
     }
 
     /**
@@ -323,7 +323,7 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
     /**
      * 设置数据
      */
-    protected abstract fun onBindView(mBinding: VDB?, item: T?, selected: Boolean, index: Int)
+    protected abstract fun onBindView(itemBinding: VDB?, item: T?, selected: Boolean, index: Int)
 
     /**
      * 获取上下文
@@ -343,7 +343,7 @@ abstract class TabLayoutBuilder<T, VDB : ViewDataBinding>(private val observer: 
      * 获取某个下标的tab
      */
     fun getTab(index: Int): VDB? {
-        return tabViews[index]
+        return mTabViews[index]
     }
 
     /**
