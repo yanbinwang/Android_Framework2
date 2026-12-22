@@ -34,7 +34,7 @@ import com.google.android.material.tabs.TabLayout
  *     app:tabPaddingTop="0dp" />
  */
 open class NativeIndicator(observer: LifecycleOwner, tab: TabLayout?, tabTitle: List<String>? = null) : TabLayoutBuilder<String, ItemTabBinding>(observer, tab, tabTitle) {
-    private var itemRenderer: ((binding: ItemTabBinding?, item: String?, selected: Boolean, index: Int) -> Unit)? = null // 如需自定義，重寫此監聽
+    private var itemRenderer: ((itemBinding: ItemTabBinding?, item: String?, selected: Boolean, index: Int) -> Unit)? = null // 如需自定義，重寫此監聽
 
     constructor(observer: LifecycleOwner, tab: TabLayout?, vararg data: String) : this(observer, tab, data.toList())
 
@@ -55,7 +55,7 @@ open class NativeIndicator(observer: LifecycleOwner, tab: TabLayout?, tabTitle: 
      * 重写此方法表示部分标题字体字号样式等需要使用非默认配置
      * 需在调用bind（）方法前调取，一旦绑定就会执行，此时监听没赋值控件会显示不出
      */
-    fun setItemRenderer(renderer: ((binding: ItemTabBinding?, item: String?, selected: Boolean, index: Int) -> Unit)) {
+    fun setItemRenderer(renderer: ((itemBinding: ItemTabBinding?, item: String?, selected: Boolean, index: Int) -> Unit)) {
         itemRenderer = renderer
     }
 
