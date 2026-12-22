@@ -1,5 +1,6 @@
 package com.example.common.utils.function
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -609,10 +610,15 @@ fun String?.getFileFromUri(context: Context?): File? {
     this ?: return null
     val appContext = context ?: BaseApplication.instance.applicationContext
     val uri = toUri()
-    if (uri.path.isNullOrEmpty()) return null
-    return when {
+//    if (uri.path.isNullOrEmpty()) return null
+    return when (uri.scheme) {
+        // http/https 协议：网络文件（直接返回 null，提示需下载）
+        "http", "https" -> {
+            "网络文件需先下载到本地再上传".logA()
+            null
+        }
         // file:// 协议：本地文件（私有/低版本公共目录）
-        uri.scheme == "file" -> {
+        ContentResolver.SCHEME_FILE -> {
 //            File(this).takeIf {
 //                it.exists() && it.canRead()
 //            }
@@ -622,32 +628,44 @@ fun String?.getFileFromUri(context: Context?): File? {
                 it.exists() && it.canRead()
             }
         }
-        // http/https 协议：网络文件（直接返回null，提示需下载）
-        uri.scheme == "http" || uri.scheme == "https" -> {
-            "网络文件需先下载到本地再上传".logA()
-            null
-        }
         // content:// 协议：基础媒体/共享文件 + 各类子类型
-        uri.scheme == "content" -> {
-            when (uri.authority) {
-                // 外接存储文件：content://com.android.externalstorage.documents
-                "com.android.externalstorage.documents" -> getFileFromExternalStorageDoc(uri)
-                // 系统下载目录文件：content://com.android.providers.downloads.documents
-                "com.android.providers.downloads.documents" -> getFileFromDownloadDoc(appContext, uri)
-                // 谷歌相册文件：content://com.google.android.apps.photos.content
-                "com.google.android.apps.photos.content" -> getFileFromCloudAlbum(appContext, uri, "google_album_")
-                // 微信文件：content://com.tencent.mm.opensdk.fileprovider
-                "com.tencent.mm.opensdk.fileprovider" -> getFileFromCloudAlbum(appContext, uri, "wechat_file_")
-                // 邮件附件等其他content子类型：通过流转临时文件
-                else -> getFileFromCommonContent(appContext, uri)
+        ContentResolver.SCHEME_CONTENT -> {
+            /**
+             * 拿取 content:// 后面、路径前面的内容
+             * content://com.android.externalstorage.documents/document/primary%3ADownload%2Ftest.pdf
+             * scheme    = content
+             * authority = com.android.externalstorage.documents
+             * path      = /document/primary%3ADownload%2Ftest.pdf
+             */
+            val authority = uri.authority
+            // document:// 协议：文件管理器选择的文件（SAF 框架）
+            if (DocumentsContract.isDocumentUri(appContext, uri)) {
+                when (authority) {
+                    // 外接存储文件：content://com.android.externalstorage.documents
+                    "com.android.externalstorage.documents" -> getFileFromExternalStorageDoc(uri)
+                    // 系统下载目录文件：content://com.android.providers.downloads.documents
+                    "com.android.providers.downloads.documents" -> getFileFromDownloadDoc(appContext, uri)
+                    // 媒体文档：content://com.android.providers.media.documents
+                    "com.android.providers.media.documents" -> getFileFromMediaDoc(appContext, uri)
+                    // 其他 SAF DocumentProvider：暂不解析真实路径，尝试通用内容处理
+                    else -> getFileFromCommonContent(appContext, uri)
+                }
+            } else {
+                when (authority) {
+                    // 谷歌相册文件：content://com.google.android.apps.photos.content
+                    "com.google.android.apps.photos.content" -> getFileFromCloudAlbum(appContext, uri, "google_album_")
+                    // 微信文件：content://com.tencent.mm.opensdk.fileprovider
+                    "com.tencent.mm.opensdk.fileprovider" -> getFileFromCloudAlbum(appContext, uri, "wechat_file_")
+                    // 邮件附件等其他 content 子类型：通过流转临时文件
+                    else -> getFileFromCommonContent(appContext, uri)
+                }
             }
         }
-        // document:// 协议：文件管理器选择的文件（SAF 框架）
-        DocumentsContract.isDocumentUri(appContext, uri) -> {
-            getFileFromDocumentUri(appContext, uri)
+        // 其他协议（如 android.resource:// [ContentResolver.SCHEME_ANDROID_RESOURCE]）：无法转 File，返回 null
+        else -> {
+            "当前协议: ${uri.scheme}，无法转 File".logA()
+            null
         }
-        // 其他协议（如android.resource://）：无法转 File，返回 null
-        else -> null
     }
 }
 
@@ -655,16 +673,20 @@ fun String?.getFileFromUri(context: Context?): File? {
  * 外接存储文件（U盘/SD卡）
  */
 private fun getFileFromExternalStorageDoc(uri: Uri): File? {
-    val docId = DocumentsContract.getDocumentId(uri)
-    val split = docId.split(":")
-    if (split.size < 2) return null
-    val filePath = if ("primary".equals(split[0], ignoreCase = true)) {
-        "/storage/emulated/0/${split[1]}"
+    // 文档标识 (不只是文件 ID，也可能是目录 ID)
+    val documentId = DocumentsContract.getDocumentId(uri)
+    // 取第一个冒号之前的内容
+    val type = documentId.substringBefore(":")
+    // 取第一个冒号之后的全部内容
+    val id = documentId.substringAfter(":", "")
+    if (type.isEmpty() || id.isEmpty()) return null
+    val filePath = if ("primary".equals(type, ignoreCase = true)) {
+        "/storage/emulated/0/${id}"
     } else {
-        "/storage/${split[0]}/${split[1]}"
+        "/storage/${type}/${id}"
     }
     return File(filePath).takeIf {
-        it.exists()
+        it.exists() && it.canRead()
     }
 }
 
@@ -672,18 +694,80 @@ private fun getFileFromExternalStorageDoc(uri: Uri): File? {
  * 系统下载目录文件
  */
 private fun getFileFromDownloadDoc(context: Context, uri: Uri): File? {
-    val docId = DocumentsContract.getDocumentId(uri)
-    return if (docId.startsWith("raw:")) {
+    val documentId = DocumentsContract.getDocumentId(uri)
+    return if (documentId.startsWith("raw:")) {
         // 直接路径
-        File(docId.replace("raw:", "")).takeIf { it.exists() }
+        File(documentId.substringAfter("raw:", "")).takeIf {
+            it.exists() && it.canRead()
+        }
     } else {
-        // 媒体类型文件，复用 MediaStore 逻辑
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            getFileFromContentUriQPlus(context, uri)
-        } else {
-            getFileFromContentUriLegacy(context, uri)
+        // 非 raw 文档：复用通用 content 解析逻辑
+        getFileFromCommonContent(context, uri)
+    }
+}
+
+/**
+ * 媒体文档
+ */
+private fun getFileFromMediaDoc(context: Context, uri: Uri): File? {
+    val documentId = DocumentsContract.getDocumentId(uri)
+    val type = documentId.substringBefore(":")
+    val id = documentId.substringAfter(":", "")
+    if (type.isEmpty() || id.isEmpty()) return null
+    val mediaUri = when (type) {
+        "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        else -> return null
+    }
+    val queryUri = mediaUri.buildUpon().appendQueryParameter("_id", id).build()
+    return getFileFromCommonContent(context, queryUri)
+}
+
+/**
+ * 普通 content:// 文件（媒体/共享文件）
+ */
+private fun getFileFromCommonContent(context: Context, uri: Uri): File? {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        getFileFromContentQPlus(context, uri) ?: getFileFromCloudAlbum(context, uri, "media_")
+    } else {
+        getFileFromContentLegacy(context, uri)
+    }
+}
+
+/**
+ * Android 10+ 从 ContentUri 获取文件（无 _data 依赖）
+ */
+private fun getFileFromContentQPlus(context: Context, uri: Uri): File? {
+    val projection = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME)
+    context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val relativePath = cursor.getString(cursor.getColumnIndexOrThrow(projection[0]))
+            val displayName = cursor.getString(cursor.getColumnIndexOrThrow(projection[1]))
+            val publicDir = context.externalMediaDirs.firstOrNull()?.parent?.replace("/Android/media/${context.packageName}", "") ?: "/storage/emulated/0"
+            val filePath = "$publicDir/$relativePath/$displayName"
+            return File(filePath).takeIf {
+                it.exists() && it.canRead()
+            }
         }
     }
+    return null
+}
+
+/**
+ * 低版本（Android < 10）从 ContentUri 获取文件
+ */
+private fun getFileFromContentLegacy(context: Context, uri: Uri): File? {
+    val projection = arrayOf(MediaStore.MediaColumns.DATA)
+    context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val filePath = cursor.getString(cursor.getColumnIndexOrThrow(projection[0]))
+            return File(filePath).takeIf {
+                it.exists() && it.canRead()
+            }
+        }
+    }
+    return null
 }
 
 /**
@@ -708,7 +792,7 @@ private fun getFileFromCloudAlbum(context: Context, uri: Uri, prefix: String): F
         context.contentResolver.openInputStream(uri)?.use { input ->
             // 获取真实后缀
             val realSuffix = uri.getRealSourceSuffix(context)
-            // 先生成临时文件（避免直接创建带真实后缀的文件冲突）
+            // 优先生成临时文件（避免直接创建带真实后缀的文件冲突）
             val tempTmpFile = File.createTempFile(prefix, ".tmp", context.cacheDir)
             tempTmpFile.deleteOnExit()
             // 拷贝文件流到临时.tmp文件
@@ -721,7 +805,7 @@ private fun getFileFromCloudAlbum(context: Context, uri: Uri, prefix: String): F
             val renameSuccess = tempTmpFile.renameTo(realFile)
             // 返回重命名后的真实后缀文件（重命名失败则返回原 .tmp 文件）
             if (renameSuccess) {
-                // 设置JVM退出自动删除
+                // 设置 JVM 退出自动删除
                 realFile.deleteOnExit()
                 realFile
             } else {
@@ -732,73 +816,4 @@ private fun getFileFromCloudAlbum(context: Context, uri: Uri, prefix: String): F
         e.logA()
         null
     }
-}
-
-/**
- * 普通 content:// 文件（媒体/共享文件）
- */
-private fun getFileFromCommonContent(context: Context, uri: Uri): File? {
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        getFileFromContentUriQPlus(context, uri) ?: getFileFromCloudAlbum(context, uri, "media_")
-    } else {
-        getFileFromContentUriLegacy(context, uri)
-    }
-}
-
-/**
- * 适配 document:// 协议文件
- */
-private fun getFileFromDocumentUri(context: Context, uri: Uri): File? {
-    return when (uri.authority) {
-        // 只处理 MediaStore 媒体文档
-        "com.android.providers.media.documents" -> {
-            val documentId = DocumentsContract.getDocumentId(uri)
-            val split = documentId.split(":")
-            if (split.size < 2) return null
-            val mediaUri = when (split[0]) {
-                "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                else -> return null
-            }
-            val queryUri = mediaUri.buildUpon().appendQueryParameter("_id", split[1]).build()
-            getFileFromCommonContent(context, queryUri)
-        }
-        else -> null
-    }
-}
-
-/**
- * Android 10+ 从 ContentUri 获取文件（无 _data 依赖）
- */
-private fun getFileFromContentUriQPlus(context: Context, uri: Uri): File? {
-    val projection = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME)
-    context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val relativePath = cursor.getString(cursor.getColumnIndexOrThrow(projection[0]))
-            val displayName = cursor.getString(cursor.getColumnIndexOrThrow(projection[1]))
-            val publicDir = context.externalMediaDirs.firstOrNull()?.parent?.replace("/Android/media/${context.packageName}", "") ?: "/storage/emulated/0"
-            val filePath = "$publicDir/$relativePath/$displayName"
-            return File(filePath).takeIf {
-                it.exists()
-            }
-        }
-    }
-    return null
-}
-
-/**
- * 低版本（Android < 10）从 ContentUri 获取文件
- */
-private fun getFileFromContentUriLegacy(context: Context, uri: Uri): File? {
-    val projection = arrayOf(MediaStore.MediaColumns.DATA)
-    context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val filePath = cursor.getString(cursor.getColumnIndexOrThrow(projection[0]))
-            return File(filePath).takeIf {
-                it.exists()
-            }
-        }
-    }
-    return null
 }
