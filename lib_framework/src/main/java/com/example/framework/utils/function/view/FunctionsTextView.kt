@@ -426,9 +426,13 @@ fun EditText?.togglePasswordVisible(): Boolean {
  *   }
  *
  *   fun submit() {
- *      listener?.invoke(mBinding?.etContent.text())
+ *      listener?.invoke(content())
  *      mBinding?.etContent.clear()
  *      dismiss()
+ *   }
+ *
+ *   fun content(): String {
+ *      return mBinding?.etContent.text()
  *   }
  *
  *   fun setOnWindowInsetsChanged(insets: WindowInsetsCompat) {
