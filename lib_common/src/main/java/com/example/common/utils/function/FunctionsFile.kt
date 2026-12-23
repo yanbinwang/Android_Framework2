@@ -497,7 +497,7 @@ fun File.hasFiles(recursive: Boolean = true): Boolean {
 }
 
 /**
- * 纯File实现的符号链接判断（API 1+ 兼容）
+ * 纯 File 实现的符号链接判断（API 1+ 兼容）
  */
 private fun isSymbolicLinkCompat(file: File): Boolean {
     if (!file.exists()) return false
@@ -564,65 +564,63 @@ fun File.getAllFilePathsRecursively(): List<String> {
 fun Uri?.getRealSourceSuffix(context: Context?): String {
     this ?: return ""
     val appContext = context ?: BaseApplication.instance.applicationContext
-    // 从媒体库 DISPLAY_NAME 中提取原始后缀
-    val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
-    appContext.contentResolver.query(this, projection, null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val displayName = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME))
-            // 增加非空、长度校验，避免索引越界
-            if (!displayName.isNullOrEmpty() && displayName.length > 1 && displayName.contains(".")) {
-                val lastDotIndex = displayName.lastIndexOf(".")
-                // 确保后缀不是文件名的第一个字符（避免".filename"这种非法格式）
-                if (lastDotIndex > 0 && lastDotIndex < displayName.length - 1) {
-                    val suffix = displayName.substring(lastDotIndex)
-                    // 图片文件：保留正则校验，返回合规图片后缀
-                    if (suffix.matches(Regex("\\.(jpg|jpeg|png|bmp|webp)", RegexOption.IGNORE_CASE))) {
+    val resolver = appContext.contentResolver
+    // 第一层：DISPLAY_NAME 提取后缀
+    try {
+        // 从媒体库 DISPLAY_NAME 中提取原始后缀
+        val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
+        resolver.query(this, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                // IMG_20261223.jpg
+                val displayName = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME))
+                // 非空及长度校验，避免索引越界
+                if (!displayName.isNullOrEmpty() && displayName.length > 1 && displayName.contains(".")) {
+                    // 查找最后一个 "." 下标
+                    val lastDotIndex = displayName.lastIndexOf(".")
+                    // 确保后缀不是文件名的第一个字符（避免".filename"这种非法格式）
+                    if (lastDotIndex > 0 && lastDotIndex < displayName.length - 1) {
+                        // 获取文件后缀
+                        val suffix = displayName.substring(lastDotIndex)
+//                        // 图片文件：保留正则校验，返回合规图片后缀
+//                        if (suffix.matches(Regex("\\.(jpg|jpeg|png|bmp|webp)", RegexOption.IGNORE_CASE))) {
+//                            return suffix
+//                        }
+                        // 非图片文件跳过正则后，直接返回从 DISPLAY_NAME 提取的原始后缀
                         return suffix
                     }
-                    // 非图片文件跳过正则后，直接返回从 DISPLAY_NAME 提取的原始后缀
-                    return suffix
                 }
             }
         }
-    }
-    // 通过 MIME 类型映射后缀（非图片默认兜底为通用二进制类型）
-    val mimeType = appContext.contentResolver.getType(this) ?: "application/octet-stream"
-    // 判断是否为图片 MIME 类型
-    val isImageMime = mimeType.startsWith("image/")
-    val extension = if (isImageMime) {
-        // 图片文件：保留原有图片 MIME 映射逻辑
-        when (mimeType) {
-            "image/webp" -> "webp"
-            "image/bmp" -> "bmp"
-            else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "jpg"
-        }
-    } else {
-        // 非图片文件：通用 MIME 类型映射，返回真实后缀，不兜底为图片格式
-        MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "tmp"
-    }
-    val standardSuffix = ".${extension.lowercase()}"
-    // 图片文件：保留二进制头部校验（非图片文件无需此步骤，直接返回 standardSuffix）
-    if (!isImageMime) return standardSuffix
-    // 二进制头部校验（仅图片文件执行）
-    return try {
-        appContext.contentResolver.openInputStream(this)?.use { input ->
-            val headerBytes = ByteArray(4)
-            val readLength = input.read(headerBytes)
-            if (readLength >= 4) {
-                when {
-                    headerBytes[0] == 0x89.toByte() && headerBytes[1] == 0x50.toByte() && headerBytes[2] == 0x4E.toByte() && headerBytes[3] == 0x47.toByte() -> ".png"
-                    headerBytes[0] == 0xFF.toByte() && headerBytes[1] == 0xD8.toByte() && headerBytes[2] == 0xFF.toByte() -> ".jpg"
-                    headerBytes[0] == 0x52.toByte() && headerBytes[1] == 0x49.toByte() && headerBytes[2] == 0x46.toByte() && headerBytes[3] == 0x46.toByte() -> ".webp"
-                    else -> standardSuffix
-                }
-            } else {
-                standardSuffix
-            }
-        } ?: standardSuffix
     } catch (e: Exception) {
         e.printStackTrace()
-        standardSuffix
     }
+    // 第二层：MIME 映射 + 图片文件头校验
+    try {
+        // 通过 MIME 类型映射后缀（非图片默认兜底为通用二进制类型）
+        val mimeType = resolver.getType(this)
+        //  映射类型为空，返回空
+        if (mimeType.isNullOrEmpty()) {
+            return ""
+        }
+        // 非图片文件：通用 MIME 类型映射，返回真实后缀，不兜底为图片格式
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
+        // 获取映射文件类型为空，返回空
+        if (extension.isNullOrEmpty()) {
+            return ""
+        }
+        // 拼接文件后缀
+        val standardSuffix = ".${extension.lowercase()}"
+        // 判断是否为图片 MIME 类型 ("image/webp"/"image/jpeg"/"image/bmp"/"image/png") 非图片文件直接返回 standardSuffix）
+//        if (!mimeType.startsWith("image/")) {
+//            return standardSuffix
+//        }
+        // 返回拼接的文件后缀
+        return standardSuffix
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+    // 校验均未取得文件后缀，返回空
+    return ""
 }
 
 /**
