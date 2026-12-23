@@ -627,16 +627,13 @@ fun String?.getFileFromUri(context: Context?): File? {
     val appContext = context ?: BaseApplication.instance.applicationContext
     val uri = toUri()
     return when (uri.scheme) {
-//        // http/https 协议：网络文件（直接返回 null，提示需下载）
+//        // http/https 协议：网络文件（直接返回 null，提示需下载 downloadManager.download(uri.toString())）
 //        "http", "https" -> {
 //            "网络文件需先下载到本地再上传".logA()
 //            null
 //        }
         // file:// 协议：本地文件（私有/低版本公共目录）
         ContentResolver.SCHEME_FILE -> {
-//            File(this).takeIf {
-//                it.exists() && it.canRead()
-//            }
             runCatching {
                 uri.toFile()
             }.getOrNull()
