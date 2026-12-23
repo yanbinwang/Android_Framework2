@@ -596,17 +596,9 @@ fun Uri?.getRealSourceSuffix(context: Context?): String {
     // 第二层：MIME 映射 + 图片文件头校验
     try {
         // 通过 MIME 类型映射后缀（非图片默认兜底为通用二进制类型）
-        val mimeType = resolver.getType(this)
-        //  映射类型为空，返回空
-        if (mimeType.isNullOrEmpty()) {
-            return ""
-        }
+        val mimeType = resolver.getType(this) ?: return ""
         // 非图片文件：通用 MIME 类型映射，返回真实后缀，不兜底为图片格式
-        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
-        // 获取映射文件类型为空，返回空
-        if (extension.isNullOrEmpty()) {
-            return ""
-        }
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: return ""
         // 拼接文件后缀
         val standardSuffix = ".${extension.lowercase()}"
         // 判断是否为图片 MIME 类型 ("image/webp"/"image/jpeg"/"image/bmp"/"image/png") 非图片文件直接返回 standardSuffix）
