@@ -513,7 +513,7 @@ private fun getActualInputView(v: View?): EditText? {
  */
 object ExtraNumber {
     /**
-     * 根据AutoSize设置来获取设定的宽度
+     * 根据 AutoSize 设置来获取设定的宽度
      * 从 Manifest 中获取配置的设计稿宽度（dp 单位），默认值为 375dp，用于尺寸适配计算
      */
     private val designWidth by lazy { getManifestInt("design_width_in_dp").toSafeInt(375) }
@@ -541,8 +541,8 @@ object ExtraNumber {
     }
 
     /**
-     * 原生dp转px，使用传入context的resources，不走AutoSize，不拿全局currentActivity
-     * 专门用于通知、widget、前台服务等系统渲染UI尺寸
+     * 原生 dp 转 px，使用传入 context 的 resources，不走 AutoSize，不拿全局 currentActivity
+     * 专门用于通知、widget、前台服务等系统渲染 UI 尺寸
      */
     fun Number?.sysDp(context: Context? = BaseApplication.instance.applicationContext): Int {
         if (this == null || context == null) return 0
@@ -579,7 +579,7 @@ object ExtraNumber {
     }
 
     /**
-     * 将设计稿中的长度（dp）转换为实际屏幕上的像素值（px） -> 若输入值≤0 则返回 0，结果最小为 1 像素
+     * 将设计稿中的长度（dp）转换为实际屏幕上的像素值（px） -> 若输入值 ≤0 则返回 0，结果最小为 1 像素
      * @return 像素值（px）计算公式：实际像素 = 设计稿长度 × 屏幕实际宽度 ÷ 设计稿宽度
      * 1) 旧版本基于【整机物理屏幕宽度】做 AutoSize 缩放
      * 2) 新版本基于【当前 Activity 窗口宽度（WindowMetrics）】做 AutoSize 缩放

@@ -113,7 +113,7 @@ fun LayerDrawable?.getLayerInsets(targetItemIndex: Int): IntArray {
 
 /**
  * 判断一个路径地址是否为一张图片
- * inJustDecodeBounds=true不会把图片放入内存，只会获取宽高，判断当前路径是否为图片，是的话捕获文件路径
+ * inJustDecodeBounds=true 不会把图片放入内存，只会获取宽高，判断当前路径是否为图片，是的话捕获文件路径
  */
 fun String?.isDecodableImage(): Boolean {
     return this?.let { path ->
@@ -133,9 +133,8 @@ fun String?.isDecodableImage(): Boolean {
 }
 
 /**
- * 根据压缩格式获取对应的文件后缀（不含点号）。
- * 与 [Bitmap.CompressFormat.from] 互为逆向映射，
- * 注意 from() 的入参为 MIME type 而非文件后缀。
+ * 根据压缩格式获取对应的文件后缀（不含点号），与 [Bitmap.CompressFormat.from] 互为逆向映射
+ * 注意：from() 的入参为 MIME type 而非文件后缀
  */
 @Suppress("NewApi", "DEPRECATION")
 fun Bitmap.CompressFormat.suffix(): String {
@@ -150,15 +149,15 @@ fun Bitmap.CompressFormat.suffix(): String {
 }
 
 /**
- * 提取Bitmap在x轴中心点颜色
+ * 提取 Bitmap 在 x 轴中心点颜色
  */
 @ColorInt
 fun Bitmap?.getCenterPixelColor(): Int {
-    // 如果bitmap为空，返回默认颜色值
+    // 如果 Bitmap 为空，返回默认颜色值
     this ?: return Color.WHITE
     // 计算中心坐标
     val centerX = width / 2
-    // Y轴取第1个像素（索引从0开始）
+    // Y 轴取第1个像素（索引从0开始）
     val topY = 0
     // 确保坐标在有效范围内
     return if (centerX in 0 until width && topY in 0 until height) {
@@ -201,7 +200,7 @@ fun Bitmap?.scaleBitmap(targetWidth: Int, targetHeight: Int, filter: Boolean = t
     if (targetWidth <= 0 || targetHeight <= 0) {
         return null
     }
-    // 如果目标尺寸与原始尺寸相同，直接返回原Bitmap
+    // 如果目标尺寸与原始尺寸相同，直接返回原 Bitmap
     if (targetWidth == width && targetHeight == height) {
         return this
     }
@@ -339,24 +338,24 @@ fun Bitmap?.tint(@ColorInt tintColor: Int): Bitmap? {
  * 安全回收Bitmap的扩展函数
  * 1) 自己 new / 自己 decode 的图 → 自己负责回收
  * 比如：
- * logoBit = decodeAsset(...)
- * qrBit = 生成二维码 ()
- * 临时图
- * 画完 → 立刻回收
+ *   logoBit = decodeAsset(...)
+ *   qrBit = 生成二维码 ()
+ *   临时图
+ *   画完 → 立刻回收
  * 2) 别人传给你的图 → 绝对不回收
  * 比如：
- * 函数参数 Bitmap
- * 扩展函数 this
- * 谁给你的，谁负责回收
+ *   函数参数 Bitmap
+ *   扩展函数 this
+ *   谁给你的，谁负责回收
  * 3) 最后返回出去的成品图 → 绝对不回收
  * 比如：
- * shareBit
- * 合成好的图
- * 谁拿去用，谁最后回收
+ *   shareBit
+ *   合成好的图
+ *   谁拿去用，谁最后回收
  * 4) 离线 Canvas（自己 new Canvas）
- * drawBitmap 之后 立刻回收临时图 100% 安全
+ *   drawBitmap 之后 立刻回收临时图 100% 安全
  * 5) View.onDraw 里的 Canvas
- * 绝对不回收任何图
+ *   绝对不回收任何图
  */
 fun Bitmap?.safeRecycle() {
     this ?: return
@@ -366,7 +365,7 @@ fun Bitmap?.safeRecycle() {
 }
 
 /**
- * 安全获取Drawable
+ * 安全获取 Drawable
  */
 fun Drawable?.orEmpty(): Drawable {
     return this ?: Color.TRANSPARENT.toDrawable()
@@ -445,10 +444,10 @@ fun View?.getBitmap(targetWidth: Int? = null, targetHeight: Int? = null, needBg:
 }
 
 /**
- * 当measure完后，并不会实际改变View的尺寸，需要调用View.layout方法去进行布局
+ * 当 measure 完后，并不会实际改变 View 的尺寸，需要调用 View.layout 方法去进行布局
  */
 fun View.loadLayout(targetWidth: Int, targetHeight: Int = WRAP_CONTENT) {
-    // 强制触发View测量（同步执行，不依赖系统回调）
+    // 强制触发 View 测量（同步执行，不依赖系统回调）
     val widthSpec = View.MeasureSpec.makeMeasureSpec(targetWidth, View.MeasureSpec.EXACTLY)
     val heightSpec = if (targetHeight < 0) {
         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -456,28 +455,28 @@ fun View.loadLayout(targetWidth: Int, targetHeight: Int = WRAP_CONTENT) {
         View.MeasureSpec.makeMeasureSpec(targetHeight, View.MeasureSpec.EXACTLY)
     }
     measure(widthSpec, heightSpec)
-    // 强制布局（确保View有位置和尺寸）
+    // 强制布局（确保 View 有位置和尺寸）
     if (measuredWidth <= 0 || measuredHeight <= 0) {
-        throw IllegalStateException("View测量失败，尺寸为0")
+        throw IllegalStateException("View 测量失败，尺寸为0")
     }
     layout(0, 0, measuredWidth, measuredHeight)
 }
 
 /**
- * 如果不设置canvas画布为白色，则生成透明
+ * 如果不设置 canvas 画布为白色，则生成透明
  */
 fun View.loadBitmap(targetWidth: Int = measuredWidth, targetHeight: Int = measuredHeight, @ColorInt color: Int = Color.TRANSPARENT): Bitmap {
     // 创建与 View 测量后尺寸一致的 Bitmap（ARGB_8888 格式，保证画质）
     val bitmap = createBitmap(targetWidth, targetHeight)
-    // 创建与Bitmap关联的Canvas
+    // 创建与 Bitmap 关联的 Canvas
     val canvas = Canvas(bitmap)
     // 绘制背景（避免透明背景，可根据需求修改颜色）
     canvas.drawColor(color)
-    // 强制View布局到指定位置和尺寸
+    // 强制 View 布局到指定位置和尺寸
     layout(0, 0, width, height)
     // 将 View 绘制到 Canvas（此时 View 已完成布局，尺寸有效）
     draw(canvas)
-    // 返回生成的Bitmap
+    // 返回生成的 Bitmap
     return bitmap
 }
 
