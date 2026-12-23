@@ -4,11 +4,10 @@ import androidx.lifecycle.LifecycleOwner
 import com.example.common.R
 import com.example.common.databinding.ItemTabBinding
 import com.example.common.utils.builder.TabLayoutBuilder
-import com.example.common.utils.function.pt
 import com.example.common.utils.function.applyI18nTextStyle
+import com.example.common.utils.function.pt
 import com.example.common.widget.i18n.I18nTextView
 import com.example.framework.utils.function.inflate
-import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.view.bold
 import com.example.framework.utils.function.view.padding
 import com.example.framework.utils.function.view.textSize
@@ -46,7 +45,7 @@ open class NativeIndicator(observer: LifecycleOwner, tab: TabLayout?, tabTitle: 
     override fun onBindView(itemBinding: ItemTabBinding?, item: Int?, selected: Boolean, index: Int) {
         item ?: return
         if(null == itemRenderer) {
-            itemBinding?.tvTitle.setI18nTabTheme(item.orZero, selected)
+            itemBinding?.tvTitle.setI18nTabTheme(item, selected)
         } else {
             itemRenderer?.invoke(itemBinding, item, selected, index)
         }
