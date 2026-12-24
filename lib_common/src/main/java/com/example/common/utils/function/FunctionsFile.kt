@@ -60,30 +60,49 @@ fun Context.insertImageResolver(file: File?): Boolean {
  */
 @RequiresApi(Build.VERSION_CODES.Q)
 private fun Context.insertImageToMediaStoreQPlus(file: File) {
+    // 第一步：插入媒体库记录
     val contentValues = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
         put(MediaStore.Images.Media.MIME_TYPE, "image/*")
         put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + File.separator + packageName)
-        put(MediaStore.Images.Media.IS_PENDING, 1) // 标记为待处理，避免扫描中断
+        // 标记为待处理，避免扫描中断
+        put(MediaStore.Images.Media.IS_PENDING, 1)
     }
-    // 插入到媒体库
-    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
-    uri ?: return
-    // 写入文件内容到媒体库 Uri
+    val mediaUri = try {
+        contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
+    } ?: return
+    // 第二步：写入图片内容并取消待处理标记
+    var isMediaReady = false
     try {
-        contentResolver.openOutputStream(uri)?.use { output ->
+        var isWriteSuccess = false
+        contentResolver.openOutputStream(mediaUri)?.use { output ->
             file.inputStream().use { input ->
                 input.copyTo(output)
             }
+            isWriteSuccess = true
         }
         // 取消待处理标记，触发媒体库扫描
-        contentValues.clear()
-        contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-        contentResolver.update(uri, contentValues, null, null)
+        if (isWriteSuccess) {
+            contentValues.clear()
+            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+//            val updatedRows = contentResolver.update(mediaUri, contentValues, null, null)
+//            isMediaReady = updatedRows > 0
+            contentResolver.update(mediaUri, contentValues, null, null)
+            isMediaReady = true
+        }
     } catch (e: Exception) {
         e.printStackTrace()
-        // 插入失败，删除临时记录
-        contentResolver.delete(uri, null, null)
+    }
+    // 第三步：写入失败时删除临时记录
+    if (!isMediaReady) {
+        try {
+            contentResolver.delete(mediaUri, null, null)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 }
 
