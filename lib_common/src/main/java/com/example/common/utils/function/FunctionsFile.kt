@@ -46,11 +46,9 @@ fun Context.insertImageResolver(file: File?): Boolean {
     if (!file.exists() || !file.canRead()) return false
     // 适配 Android 10+（Scoped Storage）
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        insertImageToMediaStoreQPlus(file)
+        insertImageResolverQPlus(file)
     } else {
-        // 低版本保留原有逻辑
-        MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
-        sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, "file://${file.path}".toUri()))
+        insertImageResolverLegacy(file)
     }
     return true
 }
@@ -59,7 +57,7 @@ fun Context.insertImageResolver(file: File?): Boolean {
  * Android 10+ 插入图片到媒体库（触发扫描）
  */
 @RequiresApi(Build.VERSION_CODES.Q)
-private fun Context.insertImageToMediaStoreQPlus(file: File) {
+private fun Context.insertImageResolverQPlus(file: File) {
     // 第一步：插入媒体库记录
     val contentValues = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
@@ -104,6 +102,14 @@ private fun Context.insertImageToMediaStoreQPlus(file: File) {
             e.printStackTrace()
         }
     }
+}
+
+/**
+ * 低版本（Android < 10）发送系统广播触发媒体库刷新
+ */
+private fun Context.insertImageResolverLegacy(file: File){
+    MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
+    sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, "file://${file.path}".toUri()))
 }
 
 /**
@@ -757,16 +763,16 @@ private fun getFileFromDownloadsDoc(context: Context, uri: Uri): File? {
 private fun getFileFromCommonContent(context: Context, uri: Uri): File? {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         // 优先尝试拿真实 File 失败后再通过 ContentResolver 流拷贝到缓存
-        getFileFromContentQPlus(context, uri) ?: getFileFromCloudAlbum(context, uri, "media_")
+        getFileFromCommonContentQPlus(context, uri) ?: getFileFromCloudAlbum(context, uri, "media_")
     } else {
-        getFileFromContentLegacy(context, uri)
+        getFileFromCommonContentLegacy(context, uri)
     }
 }
 
 /**
  * Android 10+ 从 ContentUri 获取文件（无 _data 依赖）
  */
-private fun getFileFromContentQPlus(context: Context, uri: Uri): File? {
+private fun getFileFromCommonContentQPlus(context: Context, uri: Uri): File? {
     return try {
         val projection = arrayOf(MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME)
         context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
@@ -788,7 +794,7 @@ private fun getFileFromContentQPlus(context: Context, uri: Uri): File? {
 /**
  * 低版本（Android < 10）从 ContentUri 获取文件
  */
-private fun getFileFromContentLegacy(context: Context, uri: Uri): File? {
+private fun getFileFromCommonContentLegacy(context: Context, uri: Uri): File? {
     return try {
         val projection = arrayOf(MediaStore.MediaColumns.DATA)
         context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
