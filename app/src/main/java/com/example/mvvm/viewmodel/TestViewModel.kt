@@ -19,7 +19,7 @@ import com.example.common.network.repository.request
 import com.example.common.network.repository.requestAffair
 import com.example.common.network.repository.safeAs
 import com.example.common.network.repository.withHandling
-import com.example.common.utils.builder.suspendingSavePic
+import com.example.common.utils.builder.suspendingSaveBit
 import com.example.common.utils.builder.suspendingSaveView
 import com.example.common.utils.builder.toast
 import com.example.common.utils.function.decodeAsset
@@ -290,7 +290,7 @@ class TestViewModel : BaseViewModel() {
                 val shareBit = suspendingSaveView(rootView, 335, 300, true)
 //                shareBit = suspendingSaveView(rootView, 335.pt, 300.pt)
                 // 将bitmap存至本地
-                val filePath = suspendingSavePic(shareBit)
+                val filePath = suspendingSaveBit(shareBit)
                 // 回收所有引用的bitmap
                 rootView.background.toBitmapOrNull()?.safeRecycle()
                 ivQrCode.safeRecycle()
@@ -397,7 +397,7 @@ class TestViewModel : BaseViewModel() {
                 // 开始生成bitmap
                 val shareBit = suspendingSaveView(rootView, shotDimensions[0], shotDimensions[1])
                 // 将bitmap存至本地
-                val filePath = suspendingSavePic(shareBit)
+                val filePath = suspendingSaveBit(shareBit)
                 // 回收所有引用的bitmap
                 rootView.background.toBitmapOrNull()?.safeRecycle()
                 ivQrCode.safeRecycle()

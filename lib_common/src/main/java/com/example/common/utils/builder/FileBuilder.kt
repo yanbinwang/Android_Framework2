@@ -1,10 +1,10 @@
 package com.example.common.utils.builder
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Bitmap.CompressFormat.JPEG
 import android.graphics.Bitmap.CompressFormat.PNG
-import android.graphics.Bitmap.CompressFormat.WEBP
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,8 +12,10 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
+import android.os.Environment
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.util.Base64
 import android.util.Patterns
 import android.view.View
@@ -83,7 +85,7 @@ import kotlin.coroutines.resumeWithException
  * @param format 图片类型
  * @param quality 压缩率
  */
-suspend fun suspendingSavePic(bitmap: Bitmap?, root: String = getStoragePath("保存图片"), fileName: String = EN_YMDHMS.convert(Date()), deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100): String? {
+suspend fun suspendingSaveBit(bitmap: Bitmap?, root: String = getStoragePath("保存图片"), fileName: String = EN_YMDHMS.convert(Date()), deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100): String? {
     bitmap ?: return null
     return withContext(IO) {
         // 存储目录文件
@@ -150,7 +152,7 @@ private suspend fun suspendingSavePDF(renderer: PdfRenderer, index: Int = 0): St
 //        canvas.drawBitmap(bitmap, 0f, 0f, null)
             val rent = Rect(0, 0, width, height)
             page.render(bitmap, rent, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            suspendingSavePic(bitmap)
+            suspendingSaveBit(bitmap)
         }
     }
 }
@@ -230,10 +232,49 @@ suspend fun suspendingSaveView(view: View, targetWidth: Int = screenWidth, targe
 }
 
 /**
- * 旋转图片
- * 修整部分图片方向不正常，取得一个新的图片文件
+ * 文件通知相册刷新
  */
-suspend fun suspendingDegree(file: File, deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100, originalDegree: Int = -1): File {
+suspend fun suspendingInsertImageResolver(context: Context, file: File) {
+    withContext(IO) {
+        val contentResolver = context.contentResolver
+        // 第一步：插入媒体库记录
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/*")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + File.separator + context.packageName)
+            // 标记为待处理，避免扫描中断
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val mediaUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues) ?: throw RuntimeException("mediaUri 获取失败")
+        // 第二步：写入图片内容并取消待处理标记
+        try {
+            val outputStream = contentResolver.openOutputStream(mediaUri) ?: throw IOException("打开媒体库输出流失败")
+            outputStream.use { output ->
+                file.inputStream().use { input ->
+                    input.copyTo(output)
+                }
+            }
+            contentValues.clear()
+            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+//            val updatedRows = contentResolver.update(mediaUri, contentValues, null, null)
+//            isMediaReady = updatedRows > 0
+            contentResolver.update(mediaUri, contentValues, null, null)
+        } catch (e: Exception) {
+            // 第三步：写入失败时删除临时记录
+            try {
+                contentResolver.delete(mediaUri, null, null)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            throw e
+        }
+    }
+}
+
+/**
+ * 旋转图片 (修整部分图片方向不正常，取得一个新的图片文件)
+ */
+suspend fun suspendingDegreeImage(file: File, deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100, originalDegree: Int = -1): File {
     return withContext(IO) {
         // 不传角度优先读取
         val degree = if (-1 == originalDegree) {
@@ -341,6 +382,99 @@ private fun getRotationFromExif(exif: ExifInterface): Int {
 }
 
 /**
+ * 存储网络路径图片 (下载 url)
+ */
+suspend fun suspendingDownloadImage(context: Context, imageUrl: String, parentPath: String = getStoragePath("保存图片"), deleteDir: Boolean = false): String {
+    return withContext(IO) {
+        // 存储目录文件
+        val storeDir = File(parentPath)
+        // 先判断是否需要清空目录，再判断是否存在
+        if (deleteDir) parentPath.deleteDirectory()
+        // 确保目录创建
+        parentPath.ensureDirExists()
+        // 开启 Glide 下载
+        val cacheFile = suspendingGlideDownload(context, imageUrl)
+        // 后缀从 URL 拿，不依赖 cacheFile
+        val ext = cacheFile.cacheImageExtension() ?: "jpg"
+        val safeName = "${cacheFile.nameWithoutExtension}_${EN_YMDHMS.convert(Date())}.${ext}"
+        val targetFile = File(storeDir, safeName)
+        // 覆盖保存文件
+        cacheFile.copyTo(targetFile, true)
+        // 返回绝对路径
+        targetFile.absolutePath
+    }
+}
+
+private suspend fun suspendingGlideDownload(context: Context, imageUrl: String) = suspendCancellableCoroutine {
+    ImageLoader.instance.downloadImage(context, imageUrl) { file ->
+        if (null == file || !file.exists()) {
+            it.resumeWithException(RuntimeException("下载失败"))
+        } else {
+            it.resume(file)
+        }
+    }
+}
+
+/**
+ * 下载文件到指定目录 (该函数会在 IO 协程中执行下载，并通过节流机制（约60ms/次）在主线程回调进度。下载前会自动清除目标目录下的所有已有文件)
+ * @param downloadUrl 可下载的链接，需符合 WEB_URL 正则格式
+ * @param parentPath 文件下载的父目录路径（下载前会清空该目录下所有文件）
+ * @param fileName 包含后缀名的完整文件名，例如 "abc.txt"
+ * @param listener 下载进度回调，参数 progress 取值范围 0-100，默认空实现
+ * @return 下载成功返回文件的绝对路径；若下载流异常或中断可能返回 null
+ * @throws RuntimeException 当 [downloadUrl] 不符合合法 URL 格式时抛出
+ */
+suspend fun suspendingFileDownload(downloadUrl: String, parentPath: String, fileName: String, listener: (progress: Int) -> Unit = {}): String? {
+    if (!Patterns.WEB_URL.matcher(downloadUrl).matches()) {
+        throw RuntimeException(string(R.string.linkError))
+    }
+    // 清除目录下的所有文件
+    parentPath.deleteDirectory()
+    // 创建一个安装的文件，开启io协程写入
+    val file = File(parentPath.ensureDirExists(), fileName)
+    // 前置提交时间
+    var lastEmitTime = 0L
+    // 开启一个获取下载对象的协程，监听中如果对象未获取到，则中断携程，并且完成这一次下载
+    return withContext(IO) {
+        val body = CommonApi.downloadInstance.getDownloadApi(downloadUrl)
+        val buf = ByteArray(2048)
+        val total = body.contentLength()
+        body.byteStream().use { input ->
+            file.outputStream().use { output ->
+                var len: Int
+                var sum = 0L
+                while (((input.read(buf)).also { len = it }) != -1) {
+                    output.write(buf, 0, len)
+                    sum += len.toSafeLong()
+                    // 节流 + 切线程 绑定在一起，只有满足条件才切
+                    val now = System.currentTimeMillis()
+                    // 最多 60ms 刷新一次（≈16fps）
+                    if (now - lastEmitTime >= 60) {
+                        lastEmitTime = now
+                        val progress = (sum * 1.0f / total * 100).toSafeInt()
+                        withContext(Main) {
+                            listener.invoke(progress)
+                        }
+                    }
+                }
+                output.flush()
+                // 确保调用方一定能收到 100%
+                val finalProgress = if (total > 0) {
+                    (sum * 1.0f / total * 100).toSafeInt()
+                } else {
+                    // contentLength 为 -1 时视为已完成
+                    100
+                }
+                withContext(Main) {
+                    listener.invoke(finalProgress)
+                }
+                file.path
+            }
+        }
+    }
+}
+
+/**
  * 压缩单个/多个文件或目录到指定 ZIP 路径
  * @param sourcePath/sourcePaths 源文件或目录路径/列表，不存在的条目会被自动跳过
  * @param zipPath 目标 ZIP 文件的完整路径（含文件名及 .zip 后缀），例如 "/storage/emulated/0/backup/archive.zip"
@@ -350,11 +484,11 @@ private fun getRotationFromExif(exif: ExifInterface): Int {
  */
 private val mainWeakHandler by lazy { WeakHandler(Looper.getMainLooper()) }
 
-suspend fun suspendingZip(sourcePath: String, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
-    return suspendingZip(listOf(sourcePath), zipPath, onProgress)
+suspend fun suspendingFileZip(sourcePath: String, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
+    return suspendingFileZip(listOf(sourcePath), zipPath, onProgress)
 }
 
-suspend fun suspendingZip(sourcePaths: List<String>, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
+suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
     return withContext(IO) {
         // 创建ZIP文件所在的目录，而不是ZIP文件本身
         val zipFile = File(zipPath)
@@ -438,100 +572,6 @@ private fun addDirectoryToZip(dir: File, parentPath: String, zipOut: ZipOutputSt
             addFileToZip(file, "$entryPath/${file.name}", zipOut, reportDelta)
         } else if (file.isDirectory) {
             addDirectoryToZip(file, entryPath, zipOut, reportDelta)
-        }
-    }
-}
-
-/**
- * 下载文件到指定目录
- * 该函数会在 IO 协程中执行下载，并通过节流机制（约60ms/次）在主线程回调进度。下载前会自动清除目标目录下的所有已有文件
- * @param downloadUrl 可下载的链接，需符合 WEB_URL 正则格式
- * @param parentPath 文件下载的父目录路径（下载前会清空该目录下所有文件）
- * @param fileName 包含后缀名的完整文件名，例如 "abc.txt"
- * @param listener 下载进度回调，参数 progress 取值范围 0-100，默认空实现
- * @return 下载成功返回文件的绝对路径；若下载流异常或中断可能返回 null
- * @throws RuntimeException 当 [downloadUrl] 不符合合法 URL 格式时抛出
- */
-suspend fun suspendingDownload(downloadUrl: String, parentPath: String, fileName: String, listener: (progress: Int) -> Unit = {}): String? {
-    if (!Patterns.WEB_URL.matcher(downloadUrl).matches()) {
-        throw RuntimeException(string(R.string.linkError))
-    }
-    // 清除目录下的所有文件
-    parentPath.deleteDirectory()
-    // 创建一个安装的文件，开启io协程写入
-    val file = File(parentPath.ensureDirExists(), fileName)
-    // 前置提交时间
-    var lastEmitTime = 0L
-    // 开启一个获取下载对象的协程，监听中如果对象未获取到，则中断携程，并且完成这一次下载
-    return withContext(IO) {
-        val body = CommonApi.downloadInstance.getDownloadApi(downloadUrl)
-        val buf = ByteArray(2048)
-        val total = body.contentLength()
-        body.byteStream().use { input ->
-            file.outputStream().use { output ->
-                var len: Int
-                var sum = 0L
-                while (((input.read(buf)).also { len = it }) != -1) {
-                    output.write(buf, 0, len)
-                    sum += len.toSafeLong()
-                    // 节流 + 切线程 绑定在一起，只有满足条件才切
-                    val now = System.currentTimeMillis()
-                    // 最多 60ms 刷新一次（≈16fps）
-                    if (now - lastEmitTime >= 60) {
-                        lastEmitTime = now
-                        val progress = (sum * 1.0f / total * 100).toSafeInt()
-                        withContext(Main) {
-                            listener.invoke(progress)
-                        }
-                    }
-                }
-                output.flush()
-                // 确保调用方一定能收到 100%
-                val finalProgress = if (total > 0) {
-                    (sum * 1.0f / total * 100).toSafeInt()
-                } else {
-                    // contentLength 为 -1 时视为已完成
-                    100
-                }
-                withContext(Main) {
-                    listener.invoke(finalProgress)
-                }
-                file.path
-            }
-        }
-    }
-}
-
-/**
- * 存储网络路径图片(下载url)
- */
-suspend fun suspendingDownloadPic(context: Context, imageUrl: String, parentPath: String = getStoragePath("保存图片"), deleteDir: Boolean = false): String {
-    return withContext(IO) {
-        // 存储目录文件
-        val storeDir = File(parentPath)
-        // 先判断是否需要清空目录，再判断是否存在
-        if (deleteDir) parentPath.deleteDirectory()
-        // 确保目录创建
-        parentPath.ensureDirExists()
-        // 开启 Glide 下载
-        val cacheFile = suspendingGlideDownload(context, imageUrl)
-        // 后缀从 URL 拿，不依赖 cacheFile
-        val ext = cacheFile.cacheImageExtension() ?: "jpg"
-        val safeName = "${cacheFile.nameWithoutExtension}_${EN_YMDHMS.convert(Date())}.${ext}"
-        val targetFile = File(storeDir, safeName)
-        // 覆盖保存文件
-        cacheFile.copyTo(targetFile, true)
-        // 返回绝对路径
-        targetFile.absolutePath
-    }
-}
-
-private suspend fun suspendingGlideDownload(context: Context, imageUrl: String) = suspendCancellableCoroutine {
-    ImageLoader.instance.downloadImage(context, imageUrl) { file ->
-        if (null == file || !file.exists()) {
-            it.resumeWithException(RuntimeException("下载失败"))
-        } else {
-            it.resume(file)
         }
     }
 }
@@ -649,7 +689,7 @@ suspend fun suspendingFileRead(sourcePath: String?): String {
 }
 
 /**
- * 复制文件(将当前文件拷贝一份到目标路径)
+ * 复制文件 (将当前文件拷贝一份到目标路径)
  */
 suspend fun suspendingFileCopy(sourcePath: String?, destPath: String?) {
     if (sourcePath == null || destPath == null) return
@@ -671,7 +711,7 @@ suspend fun suspendingFileCopy(sourcePath: String?, destPath: String?) {
 }
 
 /**
- * 获取文件采用base64形式
+ * 获取文件 base64 值
  */
 suspend fun suspendingFileBase64(sourcePath: String?): String {
     sourcePath ?: return ""
@@ -681,7 +721,7 @@ suspend fun suspendingFileBase64(sourcePath: String?): String {
 }
 
 /**
- * 获取文件hash值
+ * 获取文件 hash 值
  */
 suspend fun suspendingFileHash(sourcePath: String?): String {
     sourcePath ?: return ""

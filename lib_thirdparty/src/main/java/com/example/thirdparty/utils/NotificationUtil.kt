@@ -23,7 +23,7 @@ import androidx.fragment.app.FragmentActivity
 import com.example.common.BaseApplication
 import com.example.common.network.repository.requestAffair
 import com.example.common.network.repository.withHandling
-import com.example.common.utils.builder.suspendingDownloadPic
+import com.example.common.utils.builder.suspendingDownloadImage
 import com.example.common.utils.function.color
 import com.example.common.utils.function.decodeResource
 import com.example.common.utils.function.getActivityPendingIntent
@@ -361,7 +361,7 @@ object NotificationUtil {
         flow<Unit> {
             val safeContext = WeakReference(this@buildTextNotification).get() ?: BaseApplication.instance.applicationContext
             val largeIcon = withTimeout(timeoutMs) {
-                BitmapFactory.decodeFile(requestAffair { suspendingDownloadPic(safeContext, largeIconUrl) }) ?: decodeResource(R.mipmap.ic_push_large)
+                BitmapFactory.decodeFile(requestAffair { suspendingDownloadImage(safeContext, largeIconUrl) }) ?: decodeResource(R.mipmap.ic_push_large)
             }
             buildTextNotification(largeIcon, title, text, intent, summaryText, ongoing, notify, resolvedNotifyId)
         }.withHandling({
@@ -431,13 +431,13 @@ object NotificationUtil {
             val (largeIcon, bigPicture) = withTimeout(timeoutMs) {
                 val iconDeferred = async(Main.immediate) {
                     if (!largeIconUrl.isNullOrEmpty()) {
-                        BitmapFactory.decodeFile(requestAffair { suspendingDownloadPic(safeContext, largeIconUrl) }) ?: decodeResource(R.mipmap.ic_push_large)
+                        BitmapFactory.decodeFile(requestAffair { suspendingDownloadImage(safeContext, largeIconUrl) }) ?: decodeResource(R.mipmap.ic_push_large)
                     } else {
                         decodeResource(R.mipmap.ic_push_large)
                     }
                 }
                 val picDeferred = async(Main.immediate) {
-                    BitmapFactory.decodeFile(requestAffair { suspendingDownloadPic(safeContext, bigPictureUrl) }) ?: throw IllegalStateException("BigPicture decode failed")
+                    BitmapFactory.decodeFile(requestAffair { suspendingDownloadImage(safeContext, bigPictureUrl) }) ?: throw IllegalStateException("BigPicture decode failed")
                 }
                 iconDeferred.await() to picDeferred.await()
             }
@@ -530,7 +530,7 @@ object NotificationUtil {
         flow<Unit> {
             val safeContext = WeakReference(this@buildMediaNotification).get() ?: BaseApplication.instance.applicationContext
             val albumArt = withTimeout(timeoutMs) {
-                BitmapFactory.decodeFile(requestAffair { suspendingDownloadPic(safeContext, albumArtUrl) }) ?: throw IllegalStateException("AlbumArt decode failed")
+                BitmapFactory.decodeFile(requestAffair { suspendingDownloadImage(safeContext, albumArtUrl) }) ?: throw IllegalStateException("AlbumArt decode failed")
             }
             buildMediaNotification(token, title, artist, albumArt, actions, compactActionIndices, silent, ongoing, notify, resolvedNotifyId)
         }.withHandling({

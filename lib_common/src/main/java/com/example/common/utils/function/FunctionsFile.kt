@@ -85,8 +85,6 @@ private fun Context.insertImageResolverQPlus(file: File) {
         if (isWriteSuccess) {
             contentValues.clear()
             contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-//            val updatedRows = contentResolver.update(mediaUri, contentValues, null, null)
-//            isMediaReady = updatedRows > 0
             contentResolver.update(mediaUri, contentValues, null, null)
             isMediaReady = true
         }
@@ -106,7 +104,7 @@ private fun Context.insertImageResolverQPlus(file: File) {
 /**
  * 低版本（Android < 10）发送系统广播触发媒体库刷新
  */
-private fun Context.insertImageResolverLegacy(file: File){
+private fun Context.insertImageResolverLegacy(file: File) {
     MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
     sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, "file://${file.path}".toUri()))
 }
