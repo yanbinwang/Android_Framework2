@@ -369,11 +369,11 @@ private fun getRotationFromExif(exif: ExifInterface): Int {
         ORIENTATION_ROTATE_270 -> 270
         // 水平翻转无需旋转
         ORIENTATION_FLIP_HORIZONTAL -> 0
-        // 垂直翻转等效180度
-        ORIENTATION_FLIP_VERTICAL -> 180
-        // 转置等效90度
+        // 转置等效 90 度
         ORIENTATION_TRANSPOSE -> 90
-        // 反转置等效270度
+        // 垂直翻转等效 180 度
+        ORIENTATION_FLIP_VERTICAL -> 180
+        // 反转置等效 270 度
         ORIENTATION_TRANSVERSE -> 270
         // 其他情况默认不需要旋转
         else -> 0
