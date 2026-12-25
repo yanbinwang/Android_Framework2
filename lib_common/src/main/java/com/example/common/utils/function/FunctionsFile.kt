@@ -522,7 +522,6 @@ fun File.hasFiles(recursive: Boolean = true): Boolean {
  * 注意：不是严格判断 [file] 本身是否为符号链接，如果父目录是符号链接，即使当前文件是普通文件，也会返回 true
  */
 private fun containsSymbolicLink(file: File): Boolean {
-    if (!file.exists()) return false
     return try {
         // absolutePath：直接返回传入的路径字符串，不解析软链接 canonicalPath：解析路径里的 `.`、`..`、符号链接，最后得到真实、规范的路径
         file.absolutePath != file.canonicalPath
