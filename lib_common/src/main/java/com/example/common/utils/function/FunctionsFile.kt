@@ -499,7 +499,7 @@ fun File.hasFiles(recursive: Boolean = true): Boolean {
             val files = currentDir.listFiles() ?: continue
             for (file in files) {
                 // 跳过符号链接（避免循环/无效遍历）
-                if (isSymbolicLinkCompat(file)) continue
+                if (containsSymbolicLink(file)) continue
                 // 找到文件 → 直接返回true（无需继续遍历）
                 if (file.isFile) return true
                 // 需要递归 → 将子目录加入队列
@@ -518,11 +518,13 @@ fun File.hasFiles(recursive: Boolean = true): Boolean {
 }
 
 /**
- * 纯 File 实现的符号链接判断（API 1+ 兼容）
+ * 判断文件路径中是否存在符号链接。
+ * 注意：不是严格判断 [file] 本身是否为符号链接，如果父目录是符号链接，即使当前文件是普通文件，也会返回 true
  */
-private fun isSymbolicLinkCompat(file: File): Boolean {
+private fun containsSymbolicLink(file: File): Boolean {
     if (!file.exists()) return false
     return try {
+        // absolutePath：直接返回传入的路径字符串，不解析软链接 canonicalPath：解析路径里的 `.`、`..`、符号链接，最后得到真实、规范的路径
         file.absolutePath != file.canonicalPath
     } catch (e: Exception) {
         e.printStackTrace()
