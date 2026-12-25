@@ -374,13 +374,24 @@ class NoEmojiFilter : InputFilter {
 
     companion object {
 
+        /**
+         * 判断指定 Unicode 码点是否为独立 Emoji
+         * 注意：低版本使用 emoji-java 词库判断，组合 Emoji 中的 ZWJ、肤色修饰符、变体选择符等附属码点可能返回 false
+         * @param codePoint 完整 Unicode 码点，例如 0x1F600 代表 😀
+         * @return 合法且被识别为 Emoji 时返回 true
+         */
         private fun isEmojiCodePoint(codePoint: Int): Boolean {
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-                Character.isEmoji(codePoint)
-            } else {
-                val chars = Character.toChars(codePoint)
-                EmojiManager.isEmoji(String(chars))
+            // 先判断这个整数是不是合法的 Unicode 码点 (部分 Emoji 超过了单个 Char 的范围，需要两个 Char 表示)
+            if (!Character.isValidCodePoint(codePoint)) {
+                return false
             }
+            // 由 Android 系统判断这个码点是否属于 Emoji
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                return Character.isEmoji(codePoint)
+            }
+            // 使用 emoji-java 判断刚构造出来的字符串是不是 Emoji
+            val text = String(Character.toChars(codePoint))
+            return EmojiManager.isEmoji(text)
         }
 
     }
@@ -395,6 +406,7 @@ class NoEmojiFilter : InputFilter {
         val sb = StringBuilder()
         var index = actualStart
         while (index < actualEnd) {
+            // 从 source 的 index 位置开始，读取当前这个 Unicode 字符对应的完整码点
             val codePoint = Character.codePointAt(source, index)
             if (!isEmojiCodePoint(codePoint)) {
                 sb.appendCodePoint(codePoint)
