@@ -10,6 +10,7 @@ import androidx.annotation.ColorInt
 import androidx.core.graphics.toColorInt
 import com.example.framework.utils.function.value.ELFormat.HEX_COLOR
 import com.example.framework.utils.function.value.ELFormat.MOBILE
+import com.vdurmont.emoji.EmojiManager
 import com.vdurmont.emoji.EmojiParser
 import java.util.regex.Pattern
 import kotlin.math.pow
@@ -267,19 +268,28 @@ fun String?.parseColor(defaultColor: Int = Color.WHITE): Int {
 }
 
 /**
- * 将字符串内识别到的 Emoji 替换为两个半角空格
+ * 判断字符串是否包含 Emoji
+ * @return 字符串非空且包含 emoji-java 词库识别到的 Emoji 时返回 true；null 返回 false
  */
-fun String?.emojiToSpace(): String? {
-    this ?: return null
-    return EmojiParser.parseFromUnicode(this) { "\u0020\u0020" }
+fun String?.containsEmoji(): Boolean {
+    this ?: return false
+    return EmojiManager.containsEmoji(this)
 }
 
 /**
  * 剔除字符串内所有识别到的 Emoji
  */
-fun String?.removeAllEmoji(): String? {
+fun String?.removeAllEmojis(): String? {
     this ?: return null
     return EmojiParser.removeAllEmojis(this)
+}
+
+/**
+ * 将字符串内识别到的 Emoji 替换为两个半角空格
+ */
+fun String?.replaceAllEmojisWithSpaces(): String? {
+    this ?: return null
+    return EmojiParser.parseFromUnicode(this) { "\u0020\u0020" }
 }
 
 // <editor-fold defaultstate="collapsed" desc="EL表达式">

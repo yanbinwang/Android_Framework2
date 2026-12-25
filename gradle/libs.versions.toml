@@ -82,7 +82,7 @@ debugging-recovery = { group = "com.zxy.android", name = "recovery", version.ref
 #debugging-leakcanary = { group = "com.squareup.leakcanary", name = "leakcanary-android", version.ref = "leakcanary" } # 内存泄露捕捉
 
 # 其余三方控件
-emoji = { module = "com.vdurmont:emoji-java", version.ref = "emoji" }
+emoji = { group = "com.vdurmont", name = "emoji-java", version.ref = "emoji" }
 autosize = { group = "com.github.JessYanCoding", name = "AndroidAutoSize", version.ref = "androidAutoSize" } # 今日头条布局兼容
 mmkv = { group = "com.tencent", name = "mmkv-static", version.ref = "mmkvStatic" } # 腾讯读写库
 guide = { group = "com.github.huburt-Hu", name = "NewbieGuide", version.ref = "newbieGuide" } # 遮罩引导
