@@ -7,9 +7,13 @@ import android.media.MediaActionSound
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.example.common.network.repository.requestAffair
+import com.example.common.network.repository.withHandling
 import com.example.common.utils.StorageUtil
 import com.example.common.utils.StorageUtil.StorageType.IMAGE
 import com.example.common.utils.StorageUtil.StorageType.VIDEO
+import com.example.common.utils.builder.suspendingInsertImageResolver
 import com.example.common.utils.builder.toast
 import com.example.framework.utils.function.doOnReceiver
 import com.example.framework.utils.function.value.orFalse
@@ -24,7 +28,11 @@ import com.otaliastudios.cameraview.controls.Engine
 import com.otaliastudios.cameraview.controls.Facing
 import com.otaliastudios.cameraview.controls.Flash
 import com.otaliastudios.cameraview.controls.Mode
+import com.otaliastudios.cameraview.controls.PictureFormat
 import com.otaliastudios.cameraview.controls.Preview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
 
 /**
  *  Created by wangyanbin
@@ -34,6 +42,7 @@ import com.otaliastudios.cameraview.controls.Preview
 @SuppressLint("UnspecifiedRegisterReceiverFlag")
 class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver: Boolean = false) : LifecycleEventObserver {
     private var pictureShutterFlag = false // 用于区分部分手机不进入 onPictureShutter 监听
+    private var pictureJob: Job? = null // 用于拍摄完成通知系统相册刷新
     private var sourcePath: String? = null // 源文件路径 (每次都会覆盖) -> 拍照模式记录的是上一次的图片路径，录像记录的是上一次预创建的路径
     private var cvFinder: CameraView? = null
     private var listener: OnCameraListener? = null
@@ -93,6 +102,8 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
             flash = Flash.AUTO
             // 区分页面传入的相机 view 属于哪种模式
             if (mode == Mode.PICTURE) {
+                // 指定拍摄输出的图片格式
+                pictureFormat = PictureFormat.JPEG
                 addCameraListener(object : CameraListener() {
                     override fun onPictureShutter() {
                         super.onPictureShutter()
@@ -110,12 +121,21 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
                         val outputFile = StorageUtil.getOutputFile(IMAGE)
                         if (null != outputFile) {
                             // 内部通过 Handler 产生文件
-                            result.toFile(outputFile) {
-                                if (it?.exists().orFalse) {
-                                    sourcePath = it?.absolutePath
-                                    listener?.onTaken(sourcePath)
-                                } else {
+                            result.toFile(outputFile) { file ->
+                                if (null == file || !file.exists()) {
                                     listener?.onTaken(null)
+                                } else {
+                                    sourcePath = file.absolutePath
+                                    listener?.onTaken(sourcePath)
+                                    // 高版本通知相册刷新不依赖于广播，而是数据库流刷新
+                                    if (hasReceiver) {
+                                        pictureJob?.cancel()
+                                        pictureJob = flow<Unit> {
+                                            requestAffair {
+                                                suspendingInsertImageResolver(cvFinder.context, file)
+                                            }
+                                        }.withHandling().launchIn(observer.lifecycleScope)
+                                    }
                                 }
                             }
                         } else {
@@ -145,7 +165,7 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
                 })
             }
         }
-        if (hasReceiver) {
+        if (hasReceiver && cvFinder.mode == Mode.VIDEO) {
             context.doOnReceiver(observer, receiver, IntentFilter().apply {
                 addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
                 addAction(Intent.ACTION_SCREEN_ON)
@@ -292,6 +312,7 @@ class CameraHelper(private val observer: LifecycleOwner, private val hasReceiver
         when (event) {
             Lifecycle.Event.ON_PAUSE -> closeFlash()
             Lifecycle.Event.ON_DESTROY -> {
+                pictureJob?.cancel()
                 sound.release()
                 cvFinder?.clearCameraListeners()
                 cvFinder = null

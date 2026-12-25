@@ -2,6 +2,7 @@ package com.example.common.utils.builder
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Bitmap.CompressFormat.JPEG
 import android.graphics.Bitmap.CompressFormat.PNG
@@ -22,6 +23,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import androidx.annotation.ColorInt
 import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
 import androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL
 import androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_VERTICAL
@@ -237,36 +239,41 @@ suspend fun suspendingSaveView(view: View, targetWidth: Int = screenWidth, targe
 suspend fun suspendingInsertImageResolver(context: Context, file: File) {
     withContext(IO) {
         val contentResolver = context.contentResolver
-        // 第一步：插入媒体库记录
-        val contentValues = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/*")
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + File.separator + context.packageName)
-            // 标记为待处理，避免扫描中断
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-        val mediaUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues) ?: throw RuntimeException("mediaUri 获取失败")
-        // 第二步：写入图片内容并取消待处理标记
-        try {
-            val outputStream = contentResolver.openOutputStream(mediaUri) ?: throw IOException("打开媒体库输出流失败")
-            outputStream.use { output ->
-                file.inputStream().use { input ->
-                    input.copyTo(output)
-                }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // 第一步：插入媒体库记录
+            val contentValues = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/*")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + File.separator + context.packageName)
+                // 标记为待处理，避免扫描中断
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
-            contentValues.clear()
-            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
-//            val updatedRows = contentResolver.update(mediaUri, contentValues, null, null)
-//            isMediaReady = updatedRows > 0
-            contentResolver.update(mediaUri, contentValues, null, null)
-        } catch (e: Exception) {
-            // 第三步：写入失败时删除临时记录
+            val mediaUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues) ?: throw RuntimeException("mediaUri 获取失败")
+            // 第二步：写入图片内容并取消待处理标记
             try {
-                contentResolver.delete(mediaUri, null, null)
+                val outputStream = contentResolver.openOutputStream(mediaUri) ?: throw IOException("打开媒体库输出流失败")
+                outputStream.use { output ->
+                    file.inputStream().use { input ->
+                        input.copyTo(output)
+                    }
+                }
+                contentValues.clear()
+                contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+//                val updatedRows = contentResolver.update(mediaUri, contentValues, null, null)
+//                isMediaReady = updatedRows > 0
+                contentResolver.update(mediaUri, contentValues, null, null)
             } catch (e: Exception) {
-                e.printStackTrace()
+                // 第三步：写入失败时删除临时记录
+                try {
+                    contentResolver.delete(mediaUri, null, null)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                throw e
             }
-            throw e
+        } else {
+            MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
+            context.sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, "file://${file.path}".toUri()))
         }
     }
 }

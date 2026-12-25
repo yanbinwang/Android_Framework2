@@ -7,7 +7,7 @@ import com.example.common.base.BaseActivity
 import com.example.common.config.RouterPath
 import com.example.common.utils.builder.toast
 import com.example.common.utils.function.deleteFile
-import com.example.common.utils.function.insertImageResolver
+import com.example.common.utils.function.isReadableFile
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.clicks
 import com.example.framework.utils.function.view.disable
@@ -22,12 +22,14 @@ import com.therouter.router.Route
  */
 @Route(path = RouterPath.TestActivity)
 class TestActivity : BaseActivity<ActivityTestBinding>() ,OnClickListener{
-    private val camera by lazy { CameraHelper(this) }
+    private val camera by lazy { CameraHelper(this, true) }
 
     override fun initView(savedInstanceState: Bundle?) {
         super.initView(savedInstanceState)
         mBinding?.titleRoot?.setLeftButton(R.mipmap.ic_btn_back2)?.bind(this)
-        mBinding?.camera?.let { camera.bind(it) }
+        mBinding?.camera?.let {
+            camera.bind(it)
+        }
     }
 
     override fun initEvent() {
@@ -40,7 +42,14 @@ class TestActivity : BaseActivity<ActivityTestBinding>() ,OnClickListener{
             }
 
             override fun onTaken(sourcePath: String?) {
-                if (insertImageResolver(sourcePath)) {
+//                if (insertImageResolver(sourcePath)) {
+//                    "拍摄完成".toast()
+//                } else {
+//                    R.string.responseError.toast()
+//                    sourcePath.deleteFile()
+//                }
+//                mBinding?.ivTake.enable()
+                if (sourcePath.isReadableFile()) {
                     "拍摄完成".toast()
                 } else {
                     R.string.responseError.toast()

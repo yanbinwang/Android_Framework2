@@ -55,6 +55,7 @@ fun Context.insertImageResolver(file: File?): Boolean {
 /**
  * Android 10+ 插入图片到媒体库（触发扫描）
  */
+@Deprecated("高版本推荐使用 suspendingInsertImageResolver 而不是在主线程执行")
 @RequiresApi(Build.VERSION_CODES.Q)
 private fun Context.insertImageResolverQPlus(file: File) {
     // 第一步：插入媒体库记录
@@ -105,8 +106,12 @@ private fun Context.insertImageResolverQPlus(file: File) {
  * 低版本（Android < 10）发送系统广播触发媒体库刷新
  */
 private fun Context.insertImageResolverLegacy(file: File) {
-    MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
-    sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, "file://${file.path}".toUri()))
+    try {
+        MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
+        sendBroadcast(Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, "file://${file.path}".toUri()))
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
 }
 
 /**
