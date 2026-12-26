@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Looper
@@ -21,6 +22,7 @@ import android.util.Base64
 import android.util.Patterns
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.webkit.MimeTypeMap
 import androidx.annotation.ColorInt
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
@@ -41,6 +43,7 @@ import com.example.common.utils.function.cacheImageExtension
 import com.example.common.utils.function.deleteDirectory
 import com.example.common.utils.function.ensureDirExists
 import com.example.common.utils.function.isPathExists
+import com.example.common.utils.function.isReadableFile
 import com.example.common.utils.function.loadBitmap
 import com.example.common.utils.function.loadLayout
 import com.example.common.utils.function.pt
@@ -243,6 +246,7 @@ suspend fun suspendingInsertImageResolver(context: Context, file: File) {
             val contentValues = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/*")
+                // 相对于外部存储根目录（/storage/emulated/0/）的相对路径，专门给 MediaStore 用 (告诉媒体库这条记录对应的文件，归类到 Pictures/包名 下面)
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + File.separator + context.packageName)
                 // 标记为待处理，避免扫描中断
                 put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -261,14 +265,23 @@ suspend fun suspendingInsertImageResolver(context: Context, file: File) {
 //                val updatedRows = contentResolver.update(mediaUri, contentValues, null, null)
 //                isMediaReady = updatedRows > 0
                 contentResolver.update(mediaUri, contentValues, null, null)
-            } catch (e: Exception) {
+            } catch (writeErr: Exception) {
                 // 第三步：写入失败时删除临时记录
                 try {
                     contentResolver.delete(mediaUri, null, null)
-                } catch (e: Exception) {
-                    e.printStackTrace()
+                } catch (deleteErr: Exception) {
+                    /**
+                     * 把清理失败作为抑制异常附加到原始写入异常上
+                     * val cleanupFailed = ex.suppressedExceptions.isNotEmpty()
+                     * if (cleanupFailed) {
+                     *     // 上报：写入失败，并且回滚失败，可能遗留 pending 脏媒体记录
+                     * } else {
+                     *     // 普通写入失败，清理完成
+                     * }
+                     */
+                    writeErr.addSuppressed(deleteErr)
                 }
-                throw e
+                throw writeErr
             }
         } else {
             MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, file.name, null)
@@ -339,14 +352,14 @@ suspend fun suspendingDegreeImage(file: File, deleteDir: Boolean = false, format
 
 /**
  * 读取图片的旋转角度:
- * 1) 使用手机相机拍摄照片时，相机会在图片文件（如 JPEG）中嵌入一组 Exif 元数据，其中包含拍摄时的设备方向、焦距、时间等信息
- * 2) 通过路径访问图片时，程序实际是在解析图片文件的二进制数据，从中提取出 Exif 区块中的Orientation值。这个值不是手机 “实时判断” 的，而是拍摄时就已经写入文件了
+ *  1) 使用手机相机拍摄照片时，相机会在图片文件（如 JPEG）中嵌入一组 Exif 元数据，其中包含拍摄时的设备方向、焦距、时间等信息
+ *  2) 通过路径访问图片时，程序实际是在解析图片文件的二进制数据，从中提取出 Exif 区块中的Orientation值。这个值不是手机 “实时判断” 的，而是拍摄时就已经写入文件了
  *
  * 读不出角度的常见原因:
- * 1) 图片经过编辑、压缩或格式转换后，Exif 信息可能被清除
- * 2) 部分相机应用未规范写入Orientation标签
- * 3) 非相机拍摄的图片（如截图、网络图片）通常没有旋转角度信息
- * 4) Android 10 + 的文件权限限制，可能导致直接通过路径无法读取 Exif（需用输入流方式）
+ *  1) 图片经过编辑、压缩或格式转换后，Exif 信息可能被清除
+ *  2) 部分相机应用未规范写入Orientation标签
+ *  3) 非相机拍摄的图片（如截图、网络图片）通常没有旋转角度信息
+ *  4) Android 10 + 的文件权限限制，可能导致直接通过路径无法读取 Exif（需用输入流方式）
  */
 private fun readImageRotation(file: File): Int {
     return try {
@@ -418,6 +431,42 @@ private suspend fun suspendingGlideDownload(context: Context, imageUrl: String) 
         } else {
             it.resume(file)
         }
+    }
+}
+
+/**
+ * 通过 Uri 解析文件后缀 (优先从 DISPLAY_NAME 提取；提取失败再由 MIME 映射后缀；两层都失败返回空串)
+ * @param context 建议 ApplicationContext
+ * @param uri 目标 uri（MediaStore / content 类）
+ * @return 带点的后缀，如 ".jpg"，解析失败返回 ""
+ */
+suspend fun suspendingFileSuffix(context: Context, uri: Uri): String {
+    return withContext(IO) {
+        val resolver = context.contentResolver
+        // 第一层：从媒体库 DISPLAY_NAME 中提取原始后缀
+        val projection = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME)
+        resolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                // IMG_20261223.jpg
+                val displayName = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME))
+                // 非空及长度校验，避免索引越界
+                if (!displayName.isNullOrEmpty() && displayName.length > 1 && displayName.contains(".")) {
+                    // 查找最后一个 "." 下标
+                    val lastDotIndex = displayName.lastIndexOf(".")
+                    // 确保后缀不是文件名的第一个字符（避免".filename"这种非法格式）
+                    if (lastDotIndex > 0 && lastDotIndex < displayName.length - 1) {
+                        // 获取文件后缀
+                        return@withContext displayName.substring(lastDotIndex)
+                    }
+                }
+            }
+        }
+        // 第二层：MIME 映射 + 图片文件头校验
+        val mimeType = resolver.getType(uri) ?: return@withContext ""
+        // 非图片文件：通用 MIME 类型映射，返回真实后缀，不兜底为图片格式
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: return@withContext ""
+        // 拼接文件后缀
+        return@withContext ".${extension.lowercase()}"
     }
 }
 
@@ -496,12 +545,12 @@ suspend fun suspendingFileZip(sourcePath: String, zipPath: String, onProgress: (
 
 suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
     return withContext(IO) {
-        // 创建ZIP文件所在的目录，而不是ZIP文件本身
+        // 创建 ZIP 文件所在的目录，而不是 ZIP 文件本身
         val zipFile = File(zipPath)
         zipFile.parentFile?.mkdirs()
-        // 检查ZIP文件是否已存在，如果存在则删除
+        // 检查 ZIP 文件是否已存在，如果存在则删除
         if (zipFile.exists()) {
-            if (!zipFile.delete()) throw IOException("无法删除已存在的ZIP文件: $zipPath")
+            if (!zipFile.delete()) throw IOException("无法删除已存在的 ZIP 文件: $zipPath")
         }
         // 预计算总大小 & 已处理字节计数器
         val totalBytes = sourcePaths.sumOf { path ->
@@ -586,7 +635,7 @@ private fun addDirectoryToZip(dir: File, parentPath: String, zipOut: ZipOutputSt
  * 文件分片
  */
 suspend fun suspendingFileSplit(sourcePath: String?, cutSize: Long): MutableList<String> {
-    sourcePath ?: return mutableListOf()
+    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return mutableListOf()
     return withContext(IO) {
         split(File(sourcePath), cutSize)
     }
@@ -676,15 +725,12 @@ private fun write(filePath: String, index: Int, begin: Long, end: Long): Pair<St
 }
 
 /**
- * 读取文件
+ * 读取文件到文本（文本找不到文件或读取错返回 null）
+ * kt 中对 File 类做了 readText 扩展，但是实现相当于将每行文本塞入 list 集合再从集合中读取，此项操作比较吃内存，官方注释也不推荐读取 2G 以上的文件，所以使用 java 的方法
  */
 suspend fun suspendingFileRead(sourcePath: String?): String {
-    sourcePath ?: return ""
+    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return ""
     return withContext(IO) {
-        /**
-         * 读取文件到文本（文本，找不到文件或读取错返回null）
-         * kt 中对 File 类做了 'readText' 扩展，但是实现相当于将每行文本塞入 list 集合再从集合中读取，此项操作比较吃内存，官方注释也不推荐读取 2G 以上的文件，所以使用 java 的方法
-         */
         File(sourcePath).bufferedReader().use { reader ->
             val stringBuilder = StringBuilder()
             var str: String?
@@ -697,8 +743,8 @@ suspend fun suspendingFileRead(sourcePath: String?): String {
 /**
  * 复制文件 (将当前文件拷贝一份到目标路径)
  */
-suspend fun suspendingFileCopy(sourcePath: String?, destPath: String?) {
-    if (sourcePath == null || destPath == null) return
+suspend fun suspendingFileCopy(sourcePath: String?, destPath: String) {
+    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return
     withContext(IO) {
         File(sourcePath).inputStream().channel.use { sourceChannel ->
             File(destPath).outputStream().channel.use { destChannel ->
@@ -720,7 +766,7 @@ suspend fun suspendingFileCopy(sourcePath: String?, destPath: String?) {
  * 获取文件 base64 值
  */
 suspend fun suspendingFileBase64(sourcePath: String?): String {
-    sourcePath ?: return ""
+    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return ""
     return withContext(IO) {
         Base64.encodeToString(File(sourcePath).readBytes(), Base64.NO_WRAP)
     }
@@ -728,14 +774,11 @@ suspend fun suspendingFileBase64(sourcePath: String?): String {
 
 /**
  * 获取文件 hash 值
+ * 满足 64 位哈希，不足则前位补0
  */
 suspend fun suspendingFileHash(sourcePath: String?): String {
-    sourcePath ?: return ""
+    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return ""
     return withContext(IO) {
-        /**
-         * 获取文件 hash 值
-         * 满足 64 位哈希，不足则前位补0
-         */
         File(sourcePath).inputStream().use { input ->
             val sha = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(1024)
