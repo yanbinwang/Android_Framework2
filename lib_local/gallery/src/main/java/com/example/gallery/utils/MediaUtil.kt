@@ -8,7 +8,7 @@ import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import androidx.annotation.ColorInt
 import androidx.annotation.IntRange
-import com.example.common.utils.function.ensureDirExists
+import com.example.common.utils.function.getOrCreateDirectoryPath
 import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -73,7 +73,7 @@ object MediaUtil {
     fun randomMediaPath(bucket: File?, extension: String): String {
         bucket ?: return ""
         // 校验并创建目录（不存在则创建）
-        bucket.absolutePath.ensureDirExists().takeIf { it.isNotEmpty() } ?: return ""
+        bucket.absolutePath.getOrCreateDirectoryPath().takeIf { it.isNotEmpty() } ?: return ""
         // 输出文件名
         val outFileName = "${generateUniquePrefix()}${extension}"
         // 包装详细文件路径

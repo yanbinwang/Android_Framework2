@@ -7,7 +7,7 @@ import com.example.common.base.BaseActivity
 import com.example.common.config.RouterPath
 import com.example.common.utils.builder.toast
 import com.example.common.utils.function.deleteFile
-import com.example.common.utils.function.isReadableFile
+import com.example.common.utils.function.isFileReadable
 import com.example.framework.utils.function.view.background
 import com.example.framework.utils.function.view.clicks
 import com.example.framework.utils.function.view.disable
@@ -49,7 +49,7 @@ class TestActivity : BaseActivity<ActivityTestBinding>() ,OnClickListener{
 //                    sourcePath.deleteFile()
 //                }
 //                mBinding?.ivTake.enable()
-                if (sourcePath.isReadableFile()) {
+                if (sourcePath.isFileReadable()) {
                     "拍摄完成".toast()
                 } else {
                     R.string.responseError.toast()
