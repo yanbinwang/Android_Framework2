@@ -9,7 +9,7 @@ import android.view.MotionEvent
 import androidx.appcompat.app.AppCompatActivity
 import com.example.common.base.page.ResultCode
 import com.example.common.utils.function.getFileFromUri
-import com.example.common.utils.function.isPathExists
+import com.example.common.utils.function.isExists
 import com.example.common.utils.function.pullUpAlbum
 import com.example.common.utils.function.pullUpImage
 import com.example.common.utils.function.pullUpVideo
@@ -138,7 +138,7 @@ class CameraActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         // 关闭时返回值
-        if (mFilePath.isPathExists()) {
+        if (mFilePath.isExists()) {
             onResult?.invoke(mFilePath.orEmpty())
         }
         // 用完清空，防止泄漏

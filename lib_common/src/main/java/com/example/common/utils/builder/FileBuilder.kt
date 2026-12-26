@@ -41,9 +41,8 @@ import com.example.common.utils.ScreenUtil.screenWidth
 import com.example.common.utils.StorageUtil.getStoragePath
 import com.example.common.utils.function.cacheImageExtension
 import com.example.common.utils.function.deleteDirectory
-import com.example.common.utils.function.ensureDirExists
-import com.example.common.utils.function.isPathExists
-import com.example.common.utils.function.isReadableFile
+import com.example.common.utils.function.getOrCreateDirectoryPath
+import com.example.common.utils.function.isExists
 import com.example.common.utils.function.loadBitmap
 import com.example.common.utils.function.loadLayout
 import com.example.common.utils.function.pt
@@ -52,6 +51,7 @@ import com.example.common.utils.function.safeRecycle
 import com.example.common.utils.function.scaleBitmap
 import com.example.common.utils.function.string
 import com.example.common.utils.function.suffix
+import com.example.common.utils.function.toReadableFile
 import com.example.framework.utils.WeakHandler
 import com.example.framework.utils.function.value.DateFormat.EN_YMDHMS
 import com.example.framework.utils.function.value.convert
@@ -97,7 +97,7 @@ suspend fun suspendingSaveBit(bitmap: Bitmap?, root: String = getStoragePath("Sa
         // 先判断是否需要清空目录，再判断是否存在（不存在则创建）
         if (deleteDir) root.deleteDirectory()
         // 确保目录创建
-        root.ensureDirExists()
+        root.getOrCreateDirectoryPath()
         // 根据要保存的格式，返回对应后缀名 -> 安卓只支持以下三种
         val suffix = format.suffix()
         // 在目录文件夹下生成一个新的图片
@@ -120,24 +120,24 @@ suspend fun suspendingSaveBit(bitmap: Bitmap?, root: String = getStoragePath("Sa
  * 存储 pdf
  */
 suspend fun suspendingSavePDF(file: File): List<String> {
-    val list = ArrayList<String>()
-    withContext(IO) {
+    return withContext(IO) {
+        val list = ArrayList<String>()
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
                 for (index in 0 until renderer.pageCount) {
-                    suspendingSavePDF(renderer, index)?.takeIf { it.isPathExists() }?.let { list.add(it) }
+                    suspendingSavePDF(renderer, index)?.takeIf { it.isExists() }?.let { list.add(it) }
                 }
             }
         }
+        list
     }
-    return list
 }
 
 suspend fun suspendingSavePDF(file: File, index: Int = 0): String {
     return withContext(IO) {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
-                suspendingSavePDF(renderer, index)?.takeIf { it.isPathExists() } ?: throw IllegalStateException("PDF page render failed: file=${file.name}, index=$index")
+                suspendingSavePDF(renderer, index)?.takeIf { it.isExists() } ?: throw IllegalStateException("PDF page render failed: file=${file.name}, index=$index")
             }
         }
     }
@@ -153,7 +153,7 @@ private suspend fun suspendingSavePDF(renderer: PdfRenderer, index: Int = 0): St
             val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.drawColor(Color.WHITE)
-//        canvas.drawBitmap(bitmap, 0f, 0f, null)
+//            canvas.drawBitmap(bitmap, 0f, 0f, null)
             val rent = Rect(0, 0, width, height)
             page.render(bitmap, rent, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             suspendingSaveBit(bitmap)
@@ -163,18 +163,18 @@ private suspend fun suspendingSavePDF(renderer: PdfRenderer, index: Int = 0): St
 
 /**
  * 存储绘制的 view -> 构建图片
- * 如果直接写 100 而不是 100.pt 的话，是会直接 100 像素写死，但是内部字体宽度大小也是像素，整体兼容性上会不是很好，而写成 100.pt 后，会根据手机宽高做一定的转化
- * val view = ViewTestBinding.bind(inflate(R.layout.view_test)).root
- * view.measure(WRAP_CONTENT, WRAP_CONTENT) // 不传height的时候要加，高改为view.measuredHeight
+ * 1) 如果直接写 100 而不是 100.pt 的话，是会直接 100 像素写死，但是内部字体宽度大小也是像素，整体兼容性上会不是很好，而写成 100.pt 后，会根据手机宽高做一定的转化
+ * 2) 弹窗的 show() 是当前主线程消息，会优先执行，所以弹窗能正常弹出、转圈动画流畅
+ * 3) View 操作被 post 到下一个消息队列，等弹窗渲染完成后再执行，即使耗时久，也不会让弹窗 “卡着不显示”
+ * 4) 协程通过 deferred.await() 挂起等待结果，不会阻塞主线程其他操作
+ *  val view = ViewTestBinding.bind(inflate(R.layout.view_test)).root
+ *  view.measure(WRAP_CONTENT, WRAP_CONTENT) // 不传height的时候要加，高改为view.measuredHeight
  *  builder.saveViewJob(view, 100, 100, {
- *  showDialog()
- * }, {
- *  hideDialog()
- *  insertImageResolver(File(it.orEmpty()))
- * })
- * 弹窗的 show() 是当前主线程消息，会优先执行，所以弹窗能正常弹出、转圈动画流畅；
- * View 操作被 post 到下一个消息队列，等弹窗渲染完成后再执行，即使耗时久，也不会让弹窗 “卡着不显示”；
- * 协程通过 deferred.await() 挂起等待结果，不会阻塞主线程其他操作。
+ *     showDialog()
+ *  }, {
+ *     hideDialog()
+ *     insertImageResolver(File(it.orEmpty()))
+ *  })
  */
 suspend fun suspendingSaveView(view: View, targetWidth: Int = screenWidth, targetHeight: Int = WRAP_CONTENT, isScale: Boolean = false, @ColorInt color: Int = Color.TRANSPARENT): Bitmap? {
     // 切换到主线程执行所有View操作（避免线程问题）
@@ -410,7 +410,7 @@ suspend fun suspendingDownloadImage(context: Context, imageUrl: String, parentPa
         // 先判断是否需要清空目录，再判断是否存在
         if (deleteDir) parentPath.deleteDirectory()
         // 确保目录创建
-        parentPath.ensureDirExists()
+        parentPath.getOrCreateDirectoryPath()
         // 开启 Glide 下载
         val cacheFile = suspendingGlideDownload(context, imageUrl)
         // 后缀从 URL 拿，不依赖 cacheFile
@@ -486,7 +486,7 @@ suspend fun suspendingFileDownload(downloadUrl: String, parentPath: String, file
     // 清除目录下的所有文件
     parentPath.deleteDirectory()
     // 创建一个安装的文件，开启io协程写入
-    val file = File(parentPath.ensureDirExists(), fileName)
+    val file = File(parentPath.getOrCreateDirectoryPath(), fileName)
     // 前置提交时间
     var lastEmitTime = 0L
     // 开启一个获取下载对象的协程，监听中如果对象未获取到，则中断携程，并且完成这一次下载
@@ -635,9 +635,9 @@ private fun addDirectoryToZip(dir: File, parentPath: String, zipOut: ZipOutputSt
  * 文件分片
  */
 suspend fun suspendingFileSplit(sourcePath: String?, cutSize: Long): MutableList<String> {
-    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return mutableListOf()
     return withContext(IO) {
-        split(File(sourcePath), cutSize)
+        val file = sourcePath.toReadableFile() ?: return@withContext mutableListOf()
+        split(file, cutSize)
     }
 }
 
@@ -729,9 +729,9 @@ private fun write(filePath: String, index: Int, begin: Long, end: Long): Pair<St
  * kt 中对 File 类做了 readText 扩展，但是实现相当于将每行文本塞入 list 集合再从集合中读取，此项操作比较吃内存，官方注释也不推荐读取 2G 以上的文件，所以使用 java 的方法
  */
 suspend fun suspendingFileRead(sourcePath: String?): String {
-    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return ""
     return withContext(IO) {
-        File(sourcePath).bufferedReader().use { reader ->
+        val file = sourcePath.toReadableFile() ?: return@withContext ""
+        file.bufferedReader().use { reader ->
             val stringBuilder = StringBuilder()
             var str: String?
             while (reader.readLine().also { str = it } != null) stringBuilder.append(str)
@@ -744,9 +744,9 @@ suspend fun suspendingFileRead(sourcePath: String?): String {
  * 复制文件 (将当前文件拷贝一份到目标路径)
  */
 suspend fun suspendingFileCopy(sourcePath: String?, destPath: String) {
-    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return
     withContext(IO) {
-        File(sourcePath).inputStream().channel.use { sourceChannel ->
+        val sourceFile = sourcePath.toReadableFile() ?: return@withContext
+        sourceFile.inputStream().channel.use { sourceChannel ->
             File(destPath).outputStream().channel.use { destChannel ->
                 var position = 0L
                 val size = sourceChannel.size()
@@ -766,9 +766,9 @@ suspend fun suspendingFileCopy(sourcePath: String?, destPath: String) {
  * 获取文件 base64 值
  */
 suspend fun suspendingFileBase64(sourcePath: String?): String {
-    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return ""
     return withContext(IO) {
-        Base64.encodeToString(File(sourcePath).readBytes(), Base64.NO_WRAP)
+        val file = sourcePath.toReadableFile() ?: return@withContext ""
+        Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
     }
 }
 
@@ -777,9 +777,9 @@ suspend fun suspendingFileBase64(sourcePath: String?): String {
  * 满足 64 位哈希，不足则前位补0
  */
 suspend fun suspendingFileHash(sourcePath: String?): String {
-    if (sourcePath.isNullOrEmpty() || !sourcePath.isReadableFile()) return ""
     return withContext(IO) {
-        File(sourcePath).inputStream().use { input ->
+        val file = sourcePath.toReadableFile() ?: return@withContext ""
+        file.inputStream().use { input ->
             val sha = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(1024)
             var bytesRead: Int

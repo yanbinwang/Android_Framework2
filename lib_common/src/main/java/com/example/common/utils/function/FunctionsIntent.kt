@@ -482,7 +482,7 @@ fun Context?.sendFile(filePath: String, fileType: String? = "*/*", title: String
  */
 private fun File?.isFileValid(): Boolean {
     this ?: return false
-    return if (!absolutePath.isPathExists()) {
+    return if (!absolutePath.isExists()) {
         R.string.sourcePathError.toast()
         false
     } else {

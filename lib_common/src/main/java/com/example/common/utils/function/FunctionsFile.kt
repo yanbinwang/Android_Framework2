@@ -177,6 +177,24 @@ fun String?.toSafeFile(): File? {
 }
 
 /**
+ * 安全转 File，并且校验：存在 + 普通文件 + 可读
+ * @return 校验通过返回 File；null/空白/目录/不存在/不可读 返回 null
+ */
+fun String?.toReadableFile(): File? {
+    val file = toSafeFile() ?: return null
+    return if (file.isFileReadable()) file else null
+}
+
+/**
+ * 安全转为目录 File，同时校验：存在、目录、可写
+ * @return 校验通过返回 File；null/空白/非目录/不存在/不可写 返回 null
+ */
+fun String?.toWritableDirectory(): File? {
+    val file = toSafeFile() ?: return null
+    return if (file.isDirectoryWritable()) file else null
+}
+
+/**
  * 获取字符串路径对应的文件/目录长度
  * 1) 若为文件：返回文件大小（字节）
  * 2) 若为目录：返回 0L（目录本身无大小，需用 [getFileTotalSize] 统计子文件总大小）
@@ -232,67 +250,11 @@ fun File?.getFileTotalSize(): Long {
 }
 
 /**
- * 校验文件是否无独占写锁定、可删除（间接判断）
- * @param this 文件路径
- * @return true：无写锁定，可尝试删除；false：有写锁定/占用
- */
-fun String?.isFileWritableAndDeletable(): Boolean {
-    this ?: return false
-    // 文件是否可写（间接判断无独占写锁定）
-    val file = toSafeFile() ?: return false
-    if (!file.exists() || !file.isFile) return false
-    /**
-     * 尝试以追加模式打开目标文件本身
-     * 1) 如果文件被其他进程独占锁定，此处会抛 IOException
-     * 2) 在父目录创建临时文件只能证明"父目录可写"，不能证明目标文件本身没有被独占锁定。
-     *   例如一个视频正在被播放器占用，canWrite() 可能仍返回 true，且父目录也能创建临时文件，但实际删除该视频会失败
-     */
-    return try {
-        // 仅测试能否打开，不写入任何数据
-        FileOutputStream(file, true).use {}
-        true
-    } catch (e: Exception) {
-        e.printStackTrace()
-        false
-    }
-}
-
-/**
- * 判断字符串路径对应的文件/目录是否存在（仅做存在性校验）
- * 注意：本方法仅检查 [File.exists]，不包含可读/可写权限校验
- * 1) 存在性与访问权限是两个独立的关注点。若在此处耦合 canRead()/canWrite()，会导致无法区分"路径未创建"与"权限不足"两种截然不同的错误语义，增加上层排查问题的难度
- * 2) 如需确认路径是否可安全读写，在上层业务中结合具体 I/O 意图单独进行权限预检或直接 try-catch 实际 I/O 操作
- * @return true：路径非空且对应的文件/目录在文件系统中已创建；false：路径为空或尚未创建
- */
-fun String?.isPathExists(): Boolean {
-    val file = toSafeFile() ?: return false
-    return file.exists()
-}
-
-/**
- * 判断路径对应的文件是否存在且可读
- * 注意：仅用于读取前的基础预检，不保证后续实际打开文件一定成功。真实读取仍应通过 try-catch 或 runCatching 兜底。
- */
-fun String?.isReadableFile(): Boolean {
-    val file = toSafeFile() ?: return false
-    return file.isFile && file.canRead()
-}
-
-/**
- * 判断路径对应的目录是否存在且可写
- * 注意：仅用于写入前的基础预检，不保证后续实际创建文件或写入一定成功。真实写入仍应通过 try-catch 或 runCatching 兜底。
- */
-fun String?.isWritableDirectory(): Boolean {
-    val file = toSafeFile() ?: return false
-    return file.isDirectory && file.canWrite()
-}
-
-/**
  * 确保目录存在（不存在则创建），返回目录绝对路径
  * mkdirs()：创建目录（文件夹）
  * createNewFile()：创建文件
  */
-fun String?.ensureDirExists(): String {
+fun String?.getOrCreateDirectoryPath(): String {
     // 空路径直接返回空
     this ?: return ""
     // 取得目录文件类
@@ -319,6 +281,79 @@ fun String?.ensureDirExists(): String {
         e.printStackTrace()
         ""
     }
+}
+
+/**
+ * 判断字符串路径对应的文件/目录是否存在（仅做存在性校验 -> 仅瞬时预检，存在 TOCTOU 竞态，不保证后续操作一定成功）
+ * 注意：本方法仅检查 [File.exists] 不包含可读/可写权限校验
+ * 1) 存在性与访问权限是两个独立的关注点。若在此处耦合 canRead()/canWrite()，会导致无法区分"路径未创建"与"权限不足"两种截然不同的错误语义，增加上层排查问题的难度
+ * 2) 如需确认路径是否可安全读写，在上层业务中结合具体 I/O 意图单独进行权限预检或直接 try-catch 实际 I/O 操作
+ * 3) 文件（isFile）：指普通数据文件（图片、文本等）
+ *    目录（isDirectory）：是独立的一类目录条目，哪怕是空文件夹，它也是目录，不是普通文件
+ * @return true：路径非空且对应的文件/目录在文件系统中已创建；false：路径为空或尚未创建
+ */
+fun String?.isExists(): Boolean {
+    val file = toSafeFile() ?: return false
+    return file.exists()
+}
+
+/**
+ * 校验普通文件，间接探测是否存在独占写锁定、可尝试删除
+ * 原理：尝试追加模式打开文件流；打开失败大概率代表被独占占用
+ * 注意：
+ * 1) Android/Linux 多为建议锁；只读 mmap、读打开不一定拦截本次打开，返回 true 不代表一定删除成功
+ * 2) 仅瞬时预检，存在 TOCTOU 竞态；真实删除仍要 try-catch 兜底
+ * 3) 阻塞 IO，不要直接在主线程调用
+ * @receiver 文件路径
+ * @return true：可以打开写流，可尝试删除；false：不存在/不是文件/打开失败（占用、权限等）
+ */
+fun String?.isFileWritableAndDeletable(): Boolean {
+    return toSafeFile().isFileWritableAndDeletable()
+}
+
+fun File?.isFileWritableAndDeletable(): Boolean {
+    this ?: return false
+    // 文件是否可写（间接判断无独占写锁定）
+    if (!exists() || !isFile) return false
+    /**
+     * 尝试以追加模式打开目标文件本身
+     * 1) 如果文件被其他进程独占锁定，此处会抛 IOException
+     * 2) 在父目录创建临时文件只能证明"父目录可写"，不能证明目标文件本身没有被独占锁定。
+     *   例如一个视频正在被播放器占用，canWrite() 可能仍返回 true，且父目录也能创建临时文件，但实际删除该视频会失败
+     */
+    return runCatching {
+        // 仅测试能否打开，不写入任何数据
+        FileOutputStream(this, true).use {}
+        true
+    }.onFailure {
+        it.printStackTrace()
+    }.getOrDefault(false)
+}
+
+/**
+ * 判断路径对应的文件是否存在且可读
+ * 注意：仅用于读取前的基础预检，不保证后续实际打开文件一定成功。真实读取仍应通过 try-catch 或 runCatching 兜底。
+ */
+fun String?.isFileReadable(): Boolean {
+    return toSafeFile().isFileReadable()
+}
+
+fun File?.isFileReadable(): Boolean {
+    this ?: return false
+    return exists() && isFile && canRead()
+}
+
+/**
+ * 判断路径对应的目录是否存在且可写
+ * 注意：仅用于写入前的基础预检，不保证后续实际创建文件或写入一定成功。真实写入仍应通过 try-catch 或 runCatching 兜底。
+ */
+fun String?.isDirectoryWritable(): Boolean {
+    return toSafeFile().isDirectoryWritable()
+}
+
+fun File?.isDirectoryWritable(): Boolean {
+    this ?: return false
+    return exists() && isDirectory && canWrite()
 }
 
 /**
