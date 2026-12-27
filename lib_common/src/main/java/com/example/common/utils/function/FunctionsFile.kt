@@ -250,36 +250,71 @@ fun File?.getFileTotalSize(): Long {
 }
 
 /**
- * 确保目录存在（不存在则创建），返回目录绝对路径
- * mkdirs()：创建目录（文件夹）
- * createNewFile()：创建文件
+ * 获取或创建文件
+ * 1) 入参为空、转换 File 失败，返回空串
+ * 2) 已存在：必须是普通文件，同时可读、可写，返回绝对路径；否则返回空串
+ * 3) 不存在：尝试 createNewFile 创建空文件，成功返回路径，失败返回空串
+ * 4) 创建过程抛出异常（IOException 等）时捕获，返回空串
+ * 注意：不会自动创建父目录；父目录不存在会导致 createNewFile 失败，仅为读写预检，不保证后续流操作一定成功，真实 IO 仍需异常兜底
+ * @return 通过校验的文件绝对路径，不满足条件返回 ""
  */
-fun String?.getOrCreateDirectoryPath(): String {
+fun String?.getOrCreateFilePath(): String {
     // 空路径直接返回空
     this ?: return ""
-    // 取得目录文件类
-    val dirFile = toSafeFile() ?: return ""
-    // 目录已存在 → 直接返回绝对路径；路径存在但不是目录 → 返回空
+    // 取得创建文件类
+    val file = toSafeFile() ?: return ""
+    // 文件已存在 → 直接返回绝对路径；路径存在但不是文件 → 返回空
     return try {
-        if (dirFile.exists()) {
-            if (dirFile.isDirectory && dirFile.canWrite()) {
-                dirFile.absolutePath
+        if (file.exists()) {
+            if (file.isFile && file.canRead() && file.canWrite()) {
+                file.absolutePath
             } else {
                 ""
             }
         } else {
-            // 目录不存在 → 创建多级目录（mkdirs() 支持多级）；创建成功返回路径，失败返回空
-            if (dirFile.mkdirs()) {
-                // 此刻目录由当前应用创建成功，正常情况下 canWrite() == true
-                dirFile.absolutePath
+            // 文件不存在 → 创建文件（创建成功返回路径，失败返回空）
+            if (file.createNewFile()) {
+                file.absolutePath
             } else {
                 ""
             }
         }
     } catch (e: Exception) {
-        // mkdirs() 不是完全安全的
+        // createNewFile() 会抛 IOException 异常
         e.printStackTrace()
         ""
+    }
+}
+
+/**
+ * 获取或创建目录
+ * 1) 入参为空、转换 File 失败，返回空串
+ * 2) 已存在：必须是目录，同时可读、可写，返回绝对路径；否则返回空串
+ * 3) 不存在：尝试 mkdirs 创建多级目录，成功返回路径，失败返回空串
+ * 注意：mkdirs 仅返回布尔结果，不会抛出 IO 异常；
+ * 系统权限拦截等场景可能抛出 SecurityException，本方法不捕获该类异常，仅为读写预检，不保证后续文件操作一定成功，真实 IO 仍需异常兜底
+ * @return 通过校验的目录绝对路径，不满足条件返回 ""
+ */
+fun String?.getOrCreateDirectoryPath(): String {
+    // 空路径直接返回空
+    this ?: return ""
+    // 取得目录文件类
+    val directoryFile = toSafeFile() ?: return ""
+    // 目录已存在 → 直接返回绝对路径；路径存在但不是目录 → 返回空
+    return if (directoryFile.exists()) {
+        if (directoryFile.isDirectory && directoryFile.canRead() && directoryFile.canWrite()) {
+            directoryFile.absolutePath
+        } else {
+            ""
+        }
+    } else {
+        // 目录不存在 → 创建多级目录（mkdirs() 支持多级，但不是完全安全的）创建成功返回路径，失败返回空
+        if (directoryFile.mkdirs()) {
+            // 此刻目录由当前应用创建成功，正常情况下 canWrite() == true
+            directoryFile.absolutePath
+        } else {
+            ""
+        }
     }
 }
 
@@ -331,8 +366,8 @@ fun File?.isFileWritableAndDeletable(): Boolean {
 }
 
 /**
- * 判断路径对应的文件是否存在且可读
- * 注意：仅用于读取前的基础预检，不保证后续实际打开文件一定成功。真实读取仍应通过 try-catch 或 runCatching 兜底。
+ * 判断路径对应的文件是否存在且可读 (给源文件（读）用，上传、解析、读取图片 / PDF)
+ * 注意：仅用于读取前的基础预检，不保证后续实际打开文件一定成功。真实读取仍应通过 try-catch 或 runCatching 兜底
  */
 fun String?.isFileReadable(): Boolean {
     return toSafeFile().isFileReadable()
@@ -344,8 +379,8 @@ fun File?.isFileReadable(): Boolean {
 }
 
 /**
- * 判断路径对应的目录是否存在且可写
- * 注意：仅用于写入前的基础预检，不保证后续实际创建文件或写入一定成功。真实写入仍应通过 try-catch 或 runCatching 兜底。
+ * 判断路径对应的目录是否存在且可写 (给输出目录用，保存图片、zip、生成媒体文件)
+ * 注意：仅用于写入前的基础预检，不保证后续实际创建文件或写入一定成功。真实写入仍应通过 try-catch 或 runCatching 兜底
  */
 fun String?.isDirectoryWritable(): Boolean {
     return toSafeFile().isDirectoryWritable()

@@ -489,20 +489,19 @@ suspend fun suspendingFileSuffix(context: Context, uri: Uri): String {
  * @throws RuntimeException 当 [downloadUrl] 不符合合法 URL 格式时抛出
  */
 suspend fun suspendingFileDownload(downloadUrl: String, parentPath: String, fileName: String, listener: (progress: Int) -> Unit = {}): String? {
-    if (!Patterns.WEB_URL.matcher(downloadUrl).matches()) {
-        throw RuntimeException(string(R.string.linkError))
-    }
-    // 清除目录下的所有文件
-    parentPath.deleteDirectory()
-    // 创建一个安装的文件，开启io协程写入
-    val file = File(parentPath.getOrCreateDirectoryPath(), fileName)
-    // 前置提交时间
-    var lastEmitTime = 0L
-    // 开启一个获取下载对象的协程，监听中如果对象未获取到，则中断携程，并且完成这一次下载
+    // 开启一个获取下载对象的协程，监听中如果对象未获取到，则中断协程并且完成这一次下载
     return withContext(IO) {
+        if (!Patterns.WEB_URL.matcher(downloadUrl).matches()) throw RuntimeException(string(R.string.linkError))
+        // 清除目录下的所有文件
+        parentPath.deleteDirectory()
+        // 创建一个安装的文件，开启io协程写入
+        val file = File(parentPath.getOrCreateDirectoryPath(), fileName)
+        // 前置提交时间
+        var lastEmitTime = 0L
+        // Retrofit2 下载，返回 okhttp3.ResponseBody 对象
         val body = CommonApi.downloadInstance.getDownloadApi(downloadUrl)
-        val buf = ByteArray(2048)
         val total = body.contentLength()
+        val buf = ByteArray(2048)
         body.byteStream().use { input ->
             file.outputStream().use { output ->
                 var len: Int
