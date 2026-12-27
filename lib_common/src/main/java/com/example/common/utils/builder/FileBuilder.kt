@@ -59,6 +59,7 @@ import com.example.framework.utils.function.value.DateFormat.EN_YMDHMS
 import com.example.framework.utils.function.value.convert
 import com.example.framework.utils.function.value.currentTimeStamp
 import com.example.framework.utils.function.value.safeGet
+import com.example.framework.utils.function.value.toNewList
 import com.example.framework.utils.function.value.toSafeFloat
 import com.example.framework.utils.function.value.toSafeInt
 import com.example.framework.utils.function.value.toSafeLong
@@ -540,11 +541,11 @@ suspend fun suspendingFileDownload(downloadUrl: String, parentPath: String, file
 
 /**
  * 压缩单个/多个文件或目录到指定 ZIP 路径
- * @param sourcePath/sourcePaths 源文件或目录路径/列表，不存在的条目会被自动跳过
+ * @param sourcePath/sourcePaths 源文件或目录路径/列表，全部源必须存在且可读
  * @param zipPath 目标 ZIP 文件的完整路径（含文件名及 .zip 后缀），例如 "/storage/emulated/0/backup/archive.zip"
  * @param onProgress 压缩进度回调，参数分别为已处理字节数和总字节数；默认 null 不回调。回调已在主线程触发，可直接更新 UI，无需手动切换线程
  * @return 生成的 ZIP 文件绝对路径
- * @throws IOException 当已存在的 ZIP 文件无法删除时抛出
+ * @throws IOException 源不存在/不可读、旧 ZIP 删除失败、输出父目录准备失败时抛出
  */
 private val mainWeakHandler by lazy { WeakHandler(Looper.getMainLooper()) }
 
@@ -555,9 +556,10 @@ suspend fun suspendingFileZip(sourcePath: String, zipPath: String, onProgress: (
 suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
     return withContext(IO) {
         // 校验所有源文件可读
-        sourcePaths.forEach {
-            if (!it.isFileReadable()) {
-                throw IOException("压缩源文件不可读: $it")
+        val sourceFiles = sourcePaths.toNewList { File(it) }
+        sourceFiles.forEach {
+            if (!it.exists() || !it.canRead()) {
+                throw IOException("压缩源未创建或不可读: \$it")
             }
         }
         // 创建 ZIP 文件所在的目录，而不是 ZIP 文件本身
@@ -566,16 +568,23 @@ suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProg
         if (zipFile.exists()) {
             if (!zipFile.delete()) throw IOException("无法删除已存在的 ZIP 文件: $zipPath")
         }
-        // 创建  ZIP 文件目录
-        zipFile.parentFile?.mkdirs()
+        // 创建 ZIP 文件目录
+        val directoryFile = zipFile.parentFile ?: throw IOException("文件目录获取失败 ZIP 文件: $zipPath ")
+        if (!directoryFile.exists()) {
+            if (!directoryFile.mkdirs()) throw IOException("文件目录创建失败 ZIP 文件: $zipPath")
+        }
         // 预计算总大小 & 已处理字节计数器
-        val totalBytes = sourcePaths.sumOf { path ->
-            File(path).walk().filter { it.isFile }.sumOf { it.length() }
+        val totalBytes = sourceFiles.sumOf { file ->
+            file.walk().filter {
+                it.isFile
+            }.sumOf {
+                it.length()
+            }
         }
         // 压缩带有压缩精度回调
         var lastEmitTime = 0L
         var processedBytes = 0L
-        addToZip(sourcePaths, zipPath) { delta ->
+        addToZip(sourceFiles, zipPath) { delta ->
             processedBytes += delta
             val now = System.currentTimeMillis()
             if (now - lastEmitTime >= 60) {
@@ -598,15 +607,13 @@ suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProg
  * 压缩文件或目录列表到 ZIP 文件
  * @param reportDelta 内部增量上报
  */
-private fun addToZip(sourcePaths: List<String>, zipPath: String, reportDelta: (Long) -> Unit) {
+private fun addToZip(sourceFiles: List<File>, zipPath: String, reportDelta: (Long) -> Unit) {
     ZipOutputStream(FileOutputStream(zipPath)).use { zipOut ->
-        for (sourcePath in sourcePaths) {
-            val sourceFile = File(sourcePath)
-            if (!sourceFile.exists()) continue
-            if (sourceFile.isFile) {
-                addFileToZip(sourceFile, sourceFile.name, zipOut, reportDelta)
-            } else if (sourceFile.isDirectory) {
-                addDirectoryToZip(sourceFile, "", zipOut, reportDelta)
+        sourceFiles.forEach { file ->
+            if (file.isFile) {
+                addFileToZip(file, file.name, zipOut, reportDelta)
+            } else if (file.isDirectory) {
+                addDirectoryToZip(file, "", zipOut, reportDelta)
             }
         }
     }
@@ -632,13 +639,13 @@ private fun addFileToZip(file: File, entryName: String, zipOut: ZipOutputStream,
 /**
  * 递归将目录添加到 ZIP 流
  */
-private fun addDirectoryToZip(dir: File, parentPath: String, zipOut: ZipOutputStream, reportDelta: (Long) -> Unit) {
-    val entryPath = if (parentPath.isEmpty()) dir.name else "$parentPath/${dir.name}"
+private fun addDirectoryToZip(directoryFile: File, parentPath: String, zipOut: ZipOutputStream, reportDelta: (Long) -> Unit) {
+    val entryPath = if (parentPath.isEmpty()) directoryFile.name else "$parentPath/${directoryFile.name}"
     // 添加目录条目（必须以斜杠结尾）
     zipOut.putNextEntry(ZipEntry("$entryPath/"))
     zipOut.closeEntry()
     // 递归处理子文件和子目录
-    dir.listFiles()?.forEach { file ->
+    directoryFile.listFiles()?.forEach { file ->
         if (file.isFile) {
             addFileToZip(file, "$entryPath/${file.name}", zipOut, reportDelta)
         } else if (file.isDirectory) {

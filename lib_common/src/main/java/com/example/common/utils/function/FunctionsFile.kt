@@ -262,6 +262,11 @@ fun String?.getOrCreateFilePath(): String {
     this ?: return ""
     // 取得创建文件类
     val file = toSafeFile() ?: return ""
+    // 取得并保证目录文件存在
+    val directoryFile = file.parentFile ?: return ""
+    if (!directoryFile.exists()) {
+        if (!directoryFile.mkdirs()) return ""
+    }
     // 文件已存在 → 直接返回绝对路径；路径存在但不是文件 → 返回空
     return try {
         if (file.exists()) {
