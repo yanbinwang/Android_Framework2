@@ -43,6 +43,7 @@ import com.example.common.utils.function.cacheImageExtension
 import com.example.common.utils.function.deleteDirectory
 import com.example.common.utils.function.getOrCreateDirectoryPath
 import com.example.common.utils.function.isExists
+import com.example.common.utils.function.isFileReadable
 import com.example.common.utils.function.loadBitmap
 import com.example.common.utils.function.loadLayout
 import com.example.common.utils.function.pt
@@ -89,8 +90,7 @@ import kotlin.coroutines.resumeWithException
  * @param format 图片类型
  * @param quality 压缩率
  */
-suspend fun suspendingSaveBit(bitmap: Bitmap?, root: String = getStoragePath("Save Image"), fileName: String = EN_YMDHMS.convert(Date()), deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100): String? {
-    bitmap ?: return null
+suspend fun suspendingSaveBit(bitmap: Bitmap, root: String = getStoragePath("Save Image"), fileName: String = EN_YMDHMS.convert(Date()), deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100): String? {
     return withContext(IO) {
         // 存储目录文件
         val storeDir = File(root)
@@ -113,51 +113,6 @@ suspend fun suspendingSaveBit(bitmap: Bitmap?, root: String = getStoragePath("Sa
         }
         // 返回生成的图片文件路径
         file.absolutePath
-    }
-}
-
-/**
- * 存储 pdf
- */
-suspend fun suspendingSavePDF(file: File): List<String> {
-    return withContext(IO) {
-        val list = ArrayList<String>()
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                for (index in 0 until renderer.pageCount) {
-                    suspendingSavePDF(renderer, index)?.takeIf { it.isExists() }?.let { list.add(it) }
-                }
-            }
-        }
-        list
-    }
-}
-
-suspend fun suspendingSavePDF(file: File, index: Int = 0): String {
-    return withContext(IO) {
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-            PdfRenderer(pfd).use { renderer ->
-                suspendingSavePDF(renderer, index)?.takeIf { it.isExists() } ?: throw IllegalStateException("PDF page render failed: file=${file.name}, index=$index")
-            }
-        }
-    }
-}
-
-private suspend fun suspendingSavePDF(renderer: PdfRenderer, index: Int = 0): String? {
-    // 选择渲染哪一页的渲染数据
-    return renderer.let {
-        if (index > it.pageCount - 1) return null
-        it.openPage(index).use { page ->
-            val width = page.width
-            val height = page.height
-            val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(Color.WHITE)
-//            canvas.drawBitmap(bitmap, 0f, 0f, null)
-            val rent = Rect(0, 0, width, height)
-            page.render(bitmap, rent, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            suspendingSaveBit(bitmap)
-        }
     }
 }
 
@@ -236,10 +191,64 @@ suspend fun suspendingSaveView(view: View, targetWidth: Int = screenWidth, targe
 }
 
 /**
+ * 存储 pdf
+ */
+suspend fun suspendingSavePDF(file: File): List<String> {
+    return withContext(IO) {
+        if (!file.isFileReadable()) return@withContext emptyList()
+        val pdfPathList = ArrayList<String>()
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                for (index in 0 until renderer.pageCount) {
+                    suspendingSavePDF(renderer, index)?.takeIf {
+                        it.isExists()
+                    }?.let {
+                        pdfPathList.add(it)
+                    }
+                }
+            }
+        }
+        pdfPathList
+    }
+}
+
+suspend fun suspendingSavePDF(file: File, index: Int = 0): String {
+    return withContext(IO) {
+        if (!file.isFileReadable()) throw IllegalStateException("PDF page render failed: invalid source file, file=$file, index=$index")
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                suspendingSavePDF(renderer, index)?.takeIf {
+                    it.isExists()
+                } ?: throw IllegalStateException("PDF page render failed: file=${file.name}, index=$index")
+            }
+        }
+    }
+}
+
+private suspend fun suspendingSavePDF(renderer: PdfRenderer, index: Int = 0): String? {
+    // 选择渲染哪一页的渲染数据
+    return renderer.let {
+        if (index > it.pageCount - 1) return null
+        it.openPage(index).use { page ->
+            val width = page.width
+            val height = page.height
+            val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(Color.WHITE)
+//            canvas.drawBitmap(bitmap, 0f, 0f, null)
+            val rent = Rect(0, 0, width, height)
+            page.render(bitmap, rent, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            suspendingSaveBit(bitmap)
+        }
+    }
+}
+
+/**
  * 文件通知相册刷新
  */
 suspend fun suspendingInsertImageResolver(context: Context, file: File) {
     withContext(IO) {
+        if (!file.isFileReadable()) return@withContext
         val contentResolver = context.contentResolver
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             // 第一步：插入媒体库记录
@@ -295,16 +304,16 @@ suspend fun suspendingInsertImageResolver(context: Context, file: File) {
  */
 suspend fun suspendingDegreeImage(file: File, deleteDir: Boolean = false, format: Bitmap.CompressFormat = JPEG, quality: Int = 100, originalDegree: Int = -1): File {
     return withContext(IO) {
+        // 不可读返回原文件
+        if (!file.isFileReadable()) return@withContext file
         // 不传角度优先读取
         val degree = if (-1 == originalDegree) {
-            readImageRotation(file)
+            getDegreeFromFile(file)
         } else {
             originalDegree
         }
-        // 0不需要旋转，返回原文件
-        if (degree == 0) {
-            return@withContext file
-        }
+        // 0 不需要旋转，返回原文件
+        if (degree == 0) return@withContext file
         // 解码图片,解码失败返回原文件
         val originalBitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return@withContext file
         // 执行旋转
@@ -313,14 +322,14 @@ suspend fun suspendingDegreeImage(file: File, deleteDir: Boolean = false, format
             val matrix = Matrix().apply {
                 postRotate(degree.toSafeFloat())
             }
-            // 按原始尺寸旋转，第三个参数true=保持图片抗锯齿（更清晰）
+            // 按原始尺寸旋转，第三个参数 true -> 保持图片抗锯齿（更清晰）
             Bitmap.createBitmap(originalBitmap, 0, 0, originalBitmap.width, originalBitmap.height, matrix, true)
         } catch (e: Exception) {
             // 旋转失败时返回原图（如内存不足）
             e.printStackTrace()
             originalBitmap
         }
-        // 根据格式，返回对应后缀名->安卓只支持以下三种
+        // 根据格式，返回对应后缀名 -> 安卓只支持以下三种
         val suffix = format.suffix()
         // 文件名：原图名 + "_rotated"（如 "photo.jpg" → "photo_rotated.jpg"）
         val rotatedFileName = "${file.nameWithoutExtension}_rotated.$suffix"
@@ -361,15 +370,15 @@ suspend fun suspendingDegreeImage(file: File, deleteDir: Boolean = false, format
  *  3) 非相机拍摄的图片（如截图、网络图片）通常没有旋转角度信息
  *  4) Android 10 + 的文件权限限制，可能导致直接通过路径无法读取 Exif（需用输入流方式）
  */
-private fun readImageRotation(file: File): Int {
+private fun getDegreeFromFile(file: File): Int {
     return try {
         // 对于 Android Q 及以上版本，推荐使用 ExifInterface 的 InputStream 构造方法
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             file.inputStream().use { input ->
-                getRotationFromExif(ExifInterface(input))
+                getDegreeFromExif(ExifInterface(input))
             }
         } else {
-            getRotationFromExif(ExifInterface(file.absolutePath))
+            getDegreeFromExif(ExifInterface(file.absolutePath))
         }
     } catch (e: Exception) {
         // 输出异常以便调试
@@ -381,7 +390,7 @@ private fun readImageRotation(file: File): Int {
 /**
  * 从 ExifInterface 中解析旋转角度
  */
-private fun getRotationFromExif(exif: ExifInterface): Int {
+private fun getDegreeFromExif(exif: ExifInterface): Int {
     val orientation = exif.getAttributeInt(TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)
     return when (orientation) {
         ORIENTATION_ROTATE_90 -> 90
@@ -545,13 +554,20 @@ suspend fun suspendingFileZip(sourcePath: String, zipPath: String, onProgress: (
 
 suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
     return withContext(IO) {
+        // 校验所有源文件可读
+        sourcePaths.forEach {
+            if (!it.isFileReadable()) {
+                throw IOException("压缩源文件不可读: $it")
+            }
+        }
         // 创建 ZIP 文件所在的目录，而不是 ZIP 文件本身
         val zipFile = File(zipPath)
-        zipFile.parentFile?.mkdirs()
-        // 检查 ZIP 文件是否已存在，如果存在则删除
+        // 检查 ZIP 文件是否已存在，如果存在则删除，确保压缩文件的唯一性
         if (zipFile.exists()) {
             if (!zipFile.delete()) throw IOException("无法删除已存在的 ZIP 文件: $zipPath")
         }
+        // 创建  ZIP 文件目录
+        zipFile.parentFile?.mkdirs()
         // 预计算总大小 & 已处理字节计数器
         val totalBytes = sourcePaths.sumOf { path ->
             File(path).walk().filter { it.isFile }.sumOf { it.length() }
@@ -634,10 +650,10 @@ private fun addDirectoryToZip(dir: File, parentPath: String, zipOut: ZipOutputSt
 /**
  * 文件分片
  */
-suspend fun suspendingFileSplit(sourcePath: String?, cutSize: Long): MutableList<String> {
+suspend fun suspendingFileSplit(sourcePath: String?, cutSize: Long): List<String> {
     return withContext(IO) {
-        val file = sourcePath.toReadableFile() ?: return@withContext mutableListOf()
-        split(file, cutSize)
+        val file = sourcePath.toReadableFile() ?: return@withContext emptyList()
+        splitFileToTmp(file, cutSize)
     }
 }
 
@@ -646,11 +662,11 @@ suspend fun suspendingFileSplit(sourcePath: String?, cutSize: Long): MutableList
  * @param chunkSize 分割文件的大小
  * @return 有序的分片文件绝对路径列表；若文件为空或无效则返回空列表
  */
-private fun split(file: File, chunkSize: Long): MutableList<String> {
+private fun splitFileToTmp(file: File, chunkSize: Long): List<String> {
     // 分割文件总大小
     val fileLength = file.length()
     // 长度校验
-    if (fileLength <= 0L) return mutableListOf()
+    if (fileLength <= 0L) return emptyList()
     // 向上取整计算总分片数
     val numChunks = if (fileLength.mod(chunkSize) == 0L) {
         fileLength.div(chunkSize)
@@ -670,13 +686,13 @@ private fun split(file: File, chunkSize: Long): MutableList<String> {
         for (i in 0 until numChunks - 1) {
             val begin = currentOffset
             val end = (i + 1) * avgChunkSize
-            val (tmpFilePath, nextOffset) = write(file.absolutePath, i, begin, end)
+            val (tmpFilePath, nextOffset) = writeFileToTmp(file.absolutePath, i, begin, end)
             currentOffset = nextOffset
             splitPaths.add(tmpFilePath)
         }
         // 剩余部分（若存在）
         if (totalLength - currentOffset > 0) {
-            splitPaths.add(write(file.absolutePath, numChunks - 1, currentOffset, totalLength).first)
+            splitPaths.add(writeFileToTmp(file.absolutePath, numChunks - 1, currentOffset, totalLength).first)
         }
         // 确保返回的集合中不包含空路径
         for (i in splitPaths.indices.reversed()) {
@@ -696,7 +712,7 @@ private fun split(file: File, chunkSize: Long): MutableList<String> {
  * @param end      结束字节偏移（不包含）
  * @return first: 分片文件绝对路径 second: 写入完成后的实际文件指针位置
  */
-private fun write(filePath: String, index: Int, begin: Long, end: Long): Pair<String, Long> {
+private fun writeFileToTmp(filePath: String, index: Int, begin: Long, end: Long): Pair<String, Long> {
     // 源文件
     val sourceFile = File(filePath)
 //    // 定义一个可读，可写的文件并且后缀名为.tmp的二进制文件
