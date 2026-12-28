@@ -543,23 +543,23 @@ suspend fun suspendingFileDownload(downloadUrl: String, parentPath: String, file
  * 压缩单个/多个文件或目录到指定 ZIP 路径
  * @param sourcePath/sourcePaths 源文件或目录路径/列表，全部源必须存在且可读
  * @param zipPath 目标 ZIP 文件的完整路径（含文件名及 .zip 后缀），例如 "/storage/emulated/0/backup/archive.zip"
- * @param onProgress 压缩进度回调，参数分别为已处理字节数和总字节数；默认 null 不回调。回调已在主线程触发，可直接更新 UI，无需手动切换线程
+ * @param onBytesRead 压缩进度回调，参数分别为已处理字节数和总字节数；默认 null 不回调。回调已在主线程触发，可直接更新 UI，无需手动切换线程
  * @return 生成的 ZIP 文件绝对路径
  * @throws IOException 源不存在/不可读、旧 ZIP 删除失败、输出父目录准备失败时抛出
  */
 private val mainWeakHandler by lazy { WeakHandler(Looper.getMainLooper()) }
 
-suspend fun suspendingFileZip(sourcePath: String, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
-    return suspendingFileZip(listOf(sourcePath), zipPath, onProgress)
+suspend fun suspendingFileZip(sourcePath: String, zipPath: String, onBytesRead: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
+    return suspendingFileZip(listOf(sourcePath), zipPath, onBytesRead)
 }
 
-suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProgress: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
+suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onBytesRead: ((processedBytes: Long, totalBytes: Long) -> Unit)? = null): String {
     return withContext(IO) {
         // 校验所有源文件可读
         val sourceFiles = sourcePaths.toNewList { File(it) }
         sourceFiles.forEach {
             if (!it.exists() || !it.canRead()) {
-                throw IOException("压缩源未创建或不可读: \$it")
+                throw IOException("压缩源未创建或不可读: $it")
             }
         }
         // 创建 ZIP 文件所在的目录，而不是 ZIP 文件本身
@@ -590,66 +590,94 @@ suspend fun suspendingFileZip(sourcePaths: List<String>, zipPath: String, onProg
             if (now - lastEmitTime >= 60) {
                 lastEmitTime = now
                 mainWeakHandler.post {
-                    onProgress?.invoke(processedBytes, totalBytes)
+                    onBytesRead?.invoke(processedBytes, totalBytes)
                 }
             }
         }
         // 压缩结束后无条件补发最终进度，确保调用方一定能收到完成信号
         mainWeakHandler.post {
-            onProgress?.invoke(processedBytes, totalBytes)
+            onBytesRead?.invoke(processedBytes, totalBytes)
         }
-        // 执行完毕返回压缩文件夹路径
+        // 执行完毕返回 ZIP 文件路径
         zipPath
     }
 }
 
 /**
- * 压缩文件或目录列表到 ZIP 文件
- * @param reportDelta 内部增量上报
+ * 把一组 File（文件/目录）全部打包写入 ZIP
+ * @param sourceFiles 待打包的源列表，已经提前校验存在、可读
+ * @param zipPath 输出 zip 本地路径
+ * @param onBytesRead 字节增量回调，用于进度累加
  */
-private fun addToZip(sourceFiles: List<File>, zipPath: String, reportDelta: (Long) -> Unit) {
+private fun addToZip(sourceFiles: List<File>, zipPath: String, onBytesRead: (Long) -> Unit) {
+    // 构建 ZipOutputStream，use 保证流最终自动关闭
     ZipOutputStream(FileOutputStream(zipPath)).use { zipOut ->
+        // 遍历每一个顶层源
         sourceFiles.forEach { file ->
             if (file.isFile) {
-                addFileToZip(file, file.name, zipOut, reportDelta)
+                // 顶层是文件：直接添加，内部 entry 名称就用文件名
+                addFileToZip(file, file.name, zipOut, onBytesRead)
             } else if (file.isDirectory) {
-                addDirectoryToZip(file, "", zipOut, reportDelta)
+                // 顶层是目录：交给递归目录方法，parentPath 传空字符串，代表这是第一层
+                addDirectoryToZip(file, "", zipOut, onBytesRead)
             }
         }
     }
 }
 
 /**
- * 将单个文件添加到 ZIP 流
+ * 将单个文件写入 ZIP 输出流
+ * @param file 本地源文件
+ * @param entryName 文件在 zip 包内部的相对路径名称
+ * @param zipOut ZIP 输出流
+ * @param onBytesRead 上报本次写入的字节增量，用于进度计算
  */
-private fun addFileToZip(file: File, entryName: String, zipOut: ZipOutputStream, reportDelta: (Long) -> Unit) {
+private fun addFileToZip(file: File, entryName: String, zipOut: ZipOutputStream, onBytesRead: (Long) -> Unit) {
+    // 打开文件输入流，use 保证流结束自动 close
     file.inputStream().use { input ->
+        // 新建一个 ZIP 条目，名称就是包内路径
         zipOut.putNextEntry(ZipEntry(entryName))
+        // 4KB 缓冲区，分批读写，避免一次性加载大文件
         val buffer = ByteArray(4096)
         var length: Int
+        // 读入缓冲区，把读到的长度赋值给 length；大于 0 代表还有数据
         while (input.read(buffer).also { length = it } > 0) {
+            // 把读到的这一段写入 ZIP 流
             zipOut.write(buffer, 0, length)
-            // 每批写入后上报增量
-            reportDelta(length.toLong())
+            // 上报本次读到的字节数，累加给进度
+            onBytesRead(length.toLong())
         }
+        // 当前这个文件条目写完，关闭 entry，准备下一个文件/目录
         zipOut.closeEntry()
     }
 }
 
 /**
- * 递归将目录添加到 ZIP 流
+ * 递归将目录以及它下面所有子文件、子目录写入 ZipOutputStream
+ * @param directoryFile 当前要处理的目录
+ * @param parentPath 上一级在 zip 内部的相对路径（用来拼接 entry 名字）
+ * @param zipOut 输出流
+ * @param onBytesRead 上报本次写入的字节增量，用于进度统计
  */
-private fun addDirectoryToZip(directoryFile: File, parentPath: String, zipOut: ZipOutputStream, reportDelta: (Long) -> Unit) {
+private fun addDirectoryToZip(directoryFile: File, parentPath: String, zipOut: ZipOutputStream, onBytesRead: (Long) -> Unit) {
+    // 拼接这个目录在 ZIP 包内的相对路径，parentPath 为空代表这是第一层目录，直接用目录名；否则拼接成 a/b/c 这种形式
     val entryPath = if (parentPath.isEmpty()) directoryFile.name else "$parentPath/${directoryFile.name}"
-    // 添加目录条目（必须以斜杠结尾）
+    // 写入目录条目，zip 规范目录 entry 末尾必须带 `/` (保证解压后这个文件夹存在，即使它是空目录)
     zipOut.putNextEntry(ZipEntry("$entryPath/"))
+    // 目录条目本身没有文件数据，写完 entry 立刻关闭
     zipOut.closeEntry()
-    // 递归处理子文件和子目录
+    /**
+     * 递归处理子文件和子目录 (listFiles() 获取当前目录下直接子项（文件、子文件夹）)
+     * 1) 返回 null：读取目录失败（权限、特殊目录等），?.forEach 直接跳过，不抛异常
+     * 2) 返回空数组：代表空目录，forEach 不执行，到此结束，目录条目已经保留
+     */
     directoryFile.listFiles()?.forEach { file ->
         if (file.isFile) {
-            addFileToZip(file, "$entryPath/${file.name}", zipOut, reportDelta)
+            // 普通文件：加入 ZIP，拼接好内部路径
+            addFileToZip(file, "$entryPath/${file.name}", zipOut, onBytesRead)
         } else if (file.isDirectory) {
-            addDirectoryToZip(file, entryPath, zipOut, reportDelta)
+            // 子文件夹：递归进入本函数，继续处理这个子目录
+            addDirectoryToZip(file, entryPath, zipOut, onBytesRead)
         }
     }
 }
