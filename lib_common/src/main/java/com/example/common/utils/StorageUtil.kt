@@ -3,7 +3,7 @@ package com.example.common.utils
 import com.example.common.config.Constants
 import com.example.common.utils.helper.AccountHelper.getUserId
 import com.example.framework.utils.function.value.convert
-import com.example.framework.utils.hasSdcard
+import com.example.framework.utils.function.value.isExternalStorageMounted
 import com.example.framework.utils.logE
 import java.io.File
 import java.util.Date
@@ -30,8 +30,8 @@ object StorageUtil {
      */
     @JvmStatic
     fun getOutputFile(mimeType: StorageType): File? {
-        if (!hasSdcard()) {
-            "未找到手机sd卡".logE()
+        if (!isExternalStorageMounted()) {
+            "未找到外部存储".logE()
             return null
         }
         // 根据类型在sd卡picture目录下建立对应app名称的对应类型文件

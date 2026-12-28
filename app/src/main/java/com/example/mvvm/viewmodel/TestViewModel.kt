@@ -287,7 +287,7 @@ class TestViewModel : BaseViewModel() {
                 }
                 ivQrCode.margin(end = 28.pt, bottom = 12.pt)
                 // 开始生成bitmap
-                val shareBit = suspendingSaveView(rootView, 335, 300, true)
+                val shareBit = suspendingSaveView(rootView, 335, 300, true) ?: throw RuntimeException("图片生成异常")
 //                shareBit = suspendingSaveView(rootView, 335.pt, 300.pt)
                 // 将bitmap存至本地
                 val filePath = suspendingSaveBit(shareBit)
@@ -395,7 +395,7 @@ class TestViewModel : BaseViewModel() {
                 }
                 tvAddress.margin(top = 4.pt)
                 // 开始生成bitmap
-                val shareBit = suspendingSaveView(rootView, shotDimensions[0], shotDimensions[1])
+                val shareBit = suspendingSaveView(rootView, shotDimensions[0], shotDimensions[1]) ?: throw RuntimeException("图片生成异常")
                 // 将bitmap存至本地
                 val filePath = suspendingSaveBit(shareBit)
                 // 回收所有引用的bitmap
