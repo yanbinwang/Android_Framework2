@@ -25,9 +25,9 @@ object Constants {
     // 应用名
     val APPLICATION_NAME get() = getAppName()
     // 默认文件保存路径，sd卡下的应用名文件夹
-    val APPLICATION_PATH get() = "${SDCARD_PATH}/${APPLICATION_NAME}"
-    // sd卡的根路径 /android/data/{包名} -> 访问这个目录不需要动态申请 STORAGE 权限
-    val SDCARD_PATH get() = BaseApplication.instance.getExternalFilesDir(null)?.absolutePath
+    val APPLICATION_PATH get() = "${EXTERNAL_PATH}/${APPLICATION_NAME}"
+    // App 私有外部 files 目录，无需存储权限，卸载自动清理 (/android/data/{包名} -> 访问这个目录不需要动态申请 STORAGE 权限)
+    val EXTERNAL_PATH get() = BaseApplication.instance.getExternalFilesDir(null)?.absolutePath
     // 设备id
     val DEVICE_ID get() = DeviceIdUtil.deviceId
     // 无数据占位符
