@@ -23,17 +23,17 @@ import java.util.Locale
 val isMainThread get() = Looper.getMainLooper() == Looper.myLooper()
 
 /**
- * 是否是debug包
+ * 是否是 debug 包
  */
 val isDebug get() = BuildConfig.DEBUG
 
 /**
- * Boolean防空
+ * Boolean 防空
  */
 val Boolean?.orFalse get() = this ?: false
 
 /**
- * Boolean防空
+ * Boolean 防空
  */
 val Boolean?.orTrue get() = this ?: true
 
@@ -70,13 +70,13 @@ fun CharSequence?.toSafeBoolean(default: Boolean = false): Boolean {
 
 /**
  * 判断某个对象上方是否具备某个注解
- * 1) isAnnotationPresent 不会检查父类/接口上的注解。如果你的注解标在基类 Activity 上，子类调用此方法会返回 false。
+ * 1) isAnnotationPresent 不会检查父类/接口上的注解。如果你的注解标在基类 Activity 上，子类调用此方法会返回 false
  * 2) 若需支持继承，应改用 AnnotationUtils.findAnnotation() (Spring) 或自行遍历 superclass chain
  *
  * if (activity.hasAnnotation(SocketRequest::class.java)) {
  *   SocketEventHelper.checkConnection(forceConnect = true)
  * }
- * //自定义一个注解
+ * // 自定义一个注解
  * annotation class SocketRequest
  * @SocketRequest为注解，通过在application中做registerActivityLifecycleCallbacks监听回调，可以找到全局打了这个注解的activity，从而做一定的操作
  */
@@ -97,16 +97,35 @@ fun Bundle?.clearFragmentSavedState() {
 }
 
 /**
- * 根据全类名加载Class，失败返回null
+ * 根据当前字符串全类名加载 Class
+ * @receiver 完整类名，例："com.example.debugging.utils.DebuggingUtil"
+ * @return 加载成功返回 [Class]；发生任意 [Exception] 时打印堆栈并返回 null
  */
-fun String.loadClass(): Class<*>? {
+fun String.loadClassOrNull(): Class<*>? {
     return try {
         Class.forName(this)
-    } catch (e: ClassNotFoundException) {
+    } catch (e: Exception) {
         e.printStackTrace()
         null
     }
 }
+
+/**
+ * getField(name)：
+ * 规则：
+ *  1) 只匹配 public
+ *  2) 查找链：当前类 → 父类 → 父类的父类，一直往上找
+ *  3) 不识别 private /protected/default
+ * 适用场景：
+ *  需要拿一个对外公开的 public 字段，不在乎它是本类定义的，还是父类继承来的。比如框架暴露的 public 常量、public 成员
+ *
+ * getDeclaredField(name)：
+ * 规则：
+ *  1) 匹配当前类直接声明的所有可见性：private / default / protected / public
+ *  2) 不会去父类里面找，哪怕父类有同名 public 字段也忽略，拿到非 public 后，通常需要 isAccessible = true
+ * 适用场景：
+ *  明确知道字段就是写在这个类源码里面的，要挖私有、内部字段，并且不要父类的
+ */
 
 /**
  * 获取【当前类直接声明】的实例字段值（private/protected/public）
@@ -139,17 +158,17 @@ fun <T> Any?.getDeclaredFieldValue(fieldName: String): T? {
  * 1) 仅检索当前类源码直接定义的静态字段，不会向上查找父类，无法获取父类任何静态字段
  * 2) 支持两种调用入口：类实例对象 / Class 对象
  * ConstraintLayout:
- *  (1) constraintLayout.getDeclaredStaticField<Boolean>("USE_CONSTRAINTS_HELPER")
- *  (2) ConstraintLayout::class.java.getDeclaredStaticField<Boolean>("USE_CONSTRAINTS_HELPER")
+ *  (1) constraintLayout.getDeclaredStaticFieldValue<Boolean>("USE_CONSTRAINTS_HELPER")
+ *  (2) ConstraintLayout::class.java.getDeclaredStaticFieldValue<Boolean>("USE_CONSTRAINTS_HELPER")
  */
 @Suppress("UNCHECKED_CAST")
-fun <T> Any?.getDeclaredStaticField(fieldName: String): T? {
+fun <T> Any?.getDeclaredStaticFieldValue(fieldName: String): T? {
     this ?: return null
     return try {
         val targetClass = if (this is Class<*>) this else this::class.java
         val field = targetClass.getDeclaredField(fieldName)
         field.isAccessible = true
-        // 静态字段取值固定传null
+        // 静态字段取值固定传 null
         field.get(null) as? T
     } catch (e: Exception) {
         e.printStackTrace()
@@ -199,7 +218,7 @@ fun <T> Any?.invokeDeclaredStaticMethod(methodName: String, vararg params: Pair<
         val targetClass = if (this is Class<*>) this else this::class.java
         val method = targetClass.getDeclaredMethod(methodName, *paramTypes)
         method.isAccessible = true
-        // 静态方法执行，第一个参数固定传null
+        // 静态方法执行，第一个参数固定传 null
         method.invoke(null, *args) as? T
     } catch (e: Exception) {
         e.printStackTrace()
@@ -208,19 +227,19 @@ fun <T> Any?.invokeDeclaredStaticMethod(methodName: String, vararg params: Pair<
 }
 
 /**
- * 调用【静态public方法】
- * 1) 使用 getMethod()，只会查找 public 静态方法，包含父类继承来的public静态方法
- * 2) 支持3种调用入口：类实例对象 / Class对象 / 全类名字符串
+ * 调用【静态 public 方法】
+ * 1) 使用 getMethod()，只会查找 public 静态方法，包含父类继承来的 public 静态方法
+ * 2) 支持3种调用入口：类实例对象 / Class 对象 / 全类名字符串
  * 3) 参数采用 Pair<参数类型, 参数值> 成对绑定，避免类型数组与实参数组长度错位
  * 4) 自动判空：this == null 直接返回 null
- * @param methodName public静态方法名
- * @param params 参数对：Pair<参数Class类型, 参数值>
- * @return 方法返回值，反射失败/找不到方法/类加载失败/参数不匹配返回null
+ * @param methodName public 静态方法名
+ * @param params 参数对：Pair<参数 Class 类型, 参数值>
+ * @return 方法返回值，反射失败/找不到方法/类加载失败/参数不匹配返回 null
  * DebuggingUtil:
- *  (1) com.xxx.Test".invokeStaticPublicMethod<Int>("getVersion")
+ *  (1) com.xxx.Test".invokePublicStaticMethod<Int>("getVersion")
  */
 @Suppress("UNCHECKED_CAST")
-fun <T> Any?.invokeStaticPublicMethod(methodName: String, vararg params: Pair<Class<*>, Any?>): T? {
+fun <T> Any?.invokePublicStaticMethod(methodName: String, vararg params: Pair<Class<*>, Any?>): T? {
     this ?: return null
     return try {
         val paramTypes = params.map { it.first }.toTypedArray()
@@ -228,7 +247,7 @@ fun <T> Any?.invokeStaticPublicMethod(methodName: String, vararg params: Pair<Cl
         val targetClass = if (this is Class<*>) this else this::class.java
         val method = targetClass.getMethod(methodName, *paramTypes)
         method.isAccessible = true
-        // 静态public方法，invoke传null
+        // 静态 public 方法，invoke 传 null
         method.invoke(null, *args) as? T
     } catch (e: Exception) {
         e.printStackTrace()
