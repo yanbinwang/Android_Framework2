@@ -227,7 +227,11 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
          *  alreadyHandled == true：已经发过奖励，业务上一般不再重复处理
          */
         if (!purchaseVerify.valid.orFalse || purchaseVerify.alreadyHandled.orFalse) return false
-        // 根据服务器返回的商品类型发起不同的 sdk 处理 (INAPP -> 消耗品/非消耗品 SUBS -> 订阅)
+        /**
+         * 根据服务器返回的商品类型发起不同的 sdk 处理 (INAPP -> 消耗品/非消耗品 SUBS -> 订阅)
+         *  金币、礼包 → 消耗品 → 后端告诉你走 consumePurchase
+         *  永久解锁、去广告（一次性永久）→ 非消耗品 → 后端告诉你走 acknowledgePurchase
+         */
         return when (purchaseVerify.kind) {
             // 消耗品 [ProductType.INAPP]
             ProductKind.CONSUMABLE -> {
@@ -250,21 +254,29 @@ class GooglePay(private val activity: FragmentActivity) : LifecycleEventObserver
         }
     }
 
+    /**
+     * 消耗消耗品，同时完成确认；消耗之后这笔订单就可以再次购买
+     */
     private suspend fun consumePurchase(purchase: Purchase): Boolean {
         return handleBillingResult(GoogleBilling.instance.consumePurchase(purchase.purchaseToken))
     }
 
+    /**
+     * 单纯确认交易，不消耗、不清除订单；用于非消耗品、订阅首购
+     * isAcknowledged 一般不能拿来做业务判断；它只是谷歌侧的状态，不是业务结果
+     */
     private suspend fun acknowledgePurchase(purchase: Purchase): Boolean {
-        /**
-         * isAcknowledged = true：这笔订单已经被 App 告知谷歌：我已经交付了权益，后端校验有效未处理
-         * isAcknowledged = false：谷歌还没收到确认
-         */
-        return if (!purchase.isAcknowledged) {
-            handleBillingResult(GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken))
-        } else {
-            // 已经 ack，后端校验有效未处理
-            true
-        }
+//        /**
+//         * isAcknowledged = true：这笔订单已经被 App 告知谷歌：我已经交付了权益，后端校验有效未处理
+//         * isAcknowledged = false：谷歌还没收到确认
+//         */
+//        return if (!purchase.isAcknowledged) {
+//            handleBillingResult(GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken))
+//        } else {
+//            // 已经 ack，后端校验有效未处理
+//            true
+//        }
+        return handleBillingResult(GoogleBilling.instance.acknowledgePurchase(purchase.purchaseToken))
     }
 
     /**
