@@ -23,7 +23,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * 仿IOS侧滑
+ * 仿 IOS 侧滑
  * <com.example.SwipeMenu
  *     android:id="@+id/swipeMenuView"
  *     android:layout_width="match_parent"
@@ -31,6 +31,7 @@ import kotlin.math.max
  *     app:swipeEnable="true"
  *     app:swipeIos="true"
  *     app:swipeLeft="true">
+ *
  *     <!-- 内容视图（必选，第一个子 View） -->
  *     <LinearLayout
  *         android:id="@+id/contentView"
@@ -47,6 +48,7 @@ import kotlin.math.max
  *             android:textSize="16sp" />
  *
  *     </LinearLayout>
+ *
  *     <!-- 右侧菜单视图（可选，可添加多个子 View 作为菜单按钮） -->
  *     <TextView
  *         android:id="@+id/deleteBtn"
@@ -65,44 +67,44 @@ import kotlin.math.max
  *         android:gravity="center"
  *         android:text="置顶"
  *         android:textColor="@color/white" />
- *
+
  * </com.example.SwipeMenuView>
  */
 class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0) : ViewGroup(context, attrs, defStyleAttr) {
     /**
-     * 仿QQ，侧滑菜单展开时，点击除侧滑菜单之外的区域，关闭侧滑菜单
-     * 增加一个布尔值变量，dispatch函数里，每次down时，为true，move时判断，如果是滑动动作，设为false
-     * 在Intercept函数的up时，判断这个变量，如果仍为true 说明是点击事件，则关闭菜单
+     * 仿 QQ 侧滑菜单展开时，点击除侧滑菜单之外的区域关闭侧滑菜单
+     * 增加布尔值变量，dispatch 函数里，每次 down 时，为 true，move 时判断，如果是滑动动作设为 false
+     * 在 Intercept 函数的 up 时判断这个变量，如果仍为 true 说明是点击事件则关闭菜单
      */
     private var isUnMoved = true
     private var isUserSwiped = false
-    // IOS类型下，是否拦截事件的flag
+    // IOS 类型下是否拦截事件的 flag
     private var iosInterceptFlag = false
-    // 防止多只手指一起滑flag 在每次down里判断，touch事件结束清空
+    // 防止多只手指一起滑 flag 在每次 down 里判断，touch 事件结束清空
     private var isTouching = false
     // 代表当前是否是展开状态
     private var isExpand = false
-    // 右滑删除功能的开关，默认开
-    private var isSwipeEnable = true
-    // IOS、QQ式交互，默认开
+    // IOS、QQ 式交互 (默认开)
     private var isIos = true
-    // 左滑右滑的开关,默认左滑打开菜单，默认开
+    // 右滑删除功能的开关 (默认开)
+    private var isSwipeEnable = true
+    // 左滑右滑的开关，默认左滑打开菜单 (默认开)
     private var isLeftSwipe = true
-    // 为了处理单击事件的冲突
+    // 处理单击事件冲突
     private var mScaleTouchSlop = 0
     // 计算滑动速度用
     private var mMaxVelocity = 0
     // 多点触摸只算第一根手指的速度
     private var mPointerId = 0
-    // 自己的高度
-    private var mHeight = 0
-    // 右侧菜单宽度总和(最大滑动距离)
-    private var mRightMenuWidths = 0
-    // 滑动判定临界值（右侧菜单宽度的40%） 手指抬起时，超过了展开，没超过收起menu
+    // 滑动判定临界值 (右侧菜单宽度的 40%) 手指抬起时，超过了展开，没超过收起
     private var mLimit = 0
-    // 存储contentView(第一个View)
+    // 控件高度
+    private var mHeight = 0
+    // 右侧菜单宽度总和 (最大滑动距离)
+    private var mRightMenuWidths = 0
+    // 存储 contentView (第一个 View)
     private var mContentView: View? = null
-    // 存储的是当前正在展开的View
+    // 存储的是当前正在展开的 View
     private var mViewCache: SwipeMenu? = null
     // 滑动速度变量
     private var mVelocityTracker: VelocityTracker? = null
@@ -111,8 +113,8 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     // 平滑关闭
     private var mCloseAnim: ValueAnimator? = null
     /**
-     * 判断手指起始落点，如果距离属于滑动了，就屏蔽一切点击事件
-     * up-down的坐标，判断是否是滑动，如果是，则屏蔽一切点击事件
+     * 判断手指起始落点，如果距离属于滑动了就屏蔽一切点击事件
+     * up-down 的坐标，判断是否是滑动，如果是则屏蔽一切点击事件
      */
     private val mFirstP by lazy { PointF() }
     private val mLastP by lazy { PointF() }
@@ -129,29 +131,29 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        // 令自己可点击，从而获取触摸事件
+        // 令自身可点击，从而获取触摸事件
         isClickable = true
-        // 由于ViewHolder的复用机制，每次这里要手动恢复初始值
+        // 由于 ViewHolder 的复用机制，每次要手动恢复初始值
         mRightMenuWidths = 0
         mHeight = 0
-        // 适配GridLayoutManager，将以第一个子Item(即ContentItem)的宽度为控件宽度
+        // 适配 GridLayoutManager，将以第一个子 Item (即 ContentItem) 的宽度为控件宽度
         var contentWidth = 0
-        // 为了子View的高，可以matchParent(参考的FrameLayout 和LinearLayout的Horizontal)
+        // 为了子 View 的高，可以 matchParent (参考的 FrameLayout 和 LinearLayout 的 Horizontal)
         val measureMatchParentChildren = MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY
         var isNeedMeasureChildHeight = false
         for (i in 0..<childCount) {
             val childView = getChildAt(i)
-            // 令每一个子View可点击，从而获取触摸事件
+            // 令每一个子 View 可点击，从而获取触摸事件
             childView.isClickable = true
             if (childView.visibility != GONE) {
-                // 后续计划加入上滑、下滑，则将不再支持Item的margin
+                // 后续计划加入上滑、下滑，则将不再支持 Item 的 margin
                 measureChild(childView, widthMeasureSpec, heightMeasureSpec)
                 val lp = childView.layoutParams as MarginLayoutParams
                 mHeight = max(mHeight.toSafeDouble(), childView.measuredHeight.toSafeDouble()).toSafeInt()
                 if (measureMatchParentChildren && lp.height == LayoutParams.MATCH_PARENT) {
                     isNeedMeasureChildHeight = true
                 }
-                // 第一个布局是Left item，从第二个开始才是RightMenu
+                // 第一个布局是 Left item，从第二个开始才是 RightMenu
                 if (i > 0) {
                     mRightMenuWidths += childView.measuredWidth
                 } else {
@@ -160,31 +162,29 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                 }
             }
         }
-        // 宽度取第一个Item(Content)的宽度
+        // 宽度取第一个 Item (Content) 的宽度
         setMeasuredDimension(paddingLeft + paddingRight + contentWidth, mHeight + paddingTop + paddingBottom)
         // 滑动判断的临界值
         mLimit = mRightMenuWidths * 4 / 10
-        // 如果子View的height有MatchParent属性的，设置子View高度
+        // 如果子 View 的 height 有 MatchParent 属性的，设置子 View 高度
         if (isNeedMeasureChildHeight) {
             forceUniformHeight(childCount, widthMeasureSpec)
         }
     }
 
     /**
-     * 给MatchParent的子View设置高度
-     *
+     * 给 MatchParent 的子 View 设置高度
      * @param count
      * @param widthMeasureSpec
      */
     private fun forceUniformHeight(count: Int, widthMeasureSpec: Int) {
-        // 以父布局高度构建一个Exactly的测量参数
+        // 以父布局高度构建一个 Exactly 的测量参数
         val uniformMeasureSpec = MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY)
         for (i in 0..<count) {
             val child = getChildAt(i)
             if (child.visibility != GONE) {
                 val lp = child.layoutParams as MarginLayoutParams
                 if (lp.height == LayoutParams.MATCH_PARENT) {
-                    // measureChildWithMargins 这个函数会用到宽，所以要保存一下
                     val oldWidth = lp.width
                     lp.width = child.measuredWidth
                     measureChildWithMargins(child, widthMeasureSpec, 0, uniformMeasureSpec, 0)
@@ -201,7 +201,7 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
         for (i in 0..<childCount) {
             val childView = getChildAt(i)
             if (childView.visibility != GONE) {
-                // 第一个子View是内容 宽度设置为全屏
+                // 第一个子 View 是内容，宽度设置为全屏
                 if (i == 0) {
                     childView.layout(left, paddingTop, left + childView.measuredWidth, paddingTop + childView.measuredHeight)
                     left += childView.measuredWidth
@@ -228,52 +228,52 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             val verTracker = mVelocityTracker
             when (ev?.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    // 判断手指起始落点，如果距离属于滑动了，就屏蔽一切点击事件
+                    // 判断手指起始落点，如果距离属于滑动了就屏蔽一切点击事件
                     isUserSwiped = false
-                    // 仿QQ，侧滑菜单展开时，点击内容区域，关闭侧滑菜单
+                    // 仿 QQ 侧滑菜单展开时，点击内容区域关闭侧滑菜单
                     isUnMoved = true
-                    // 每次DOWN时，默认是不拦截的
+                    // 每次 DOWN 时，默认是不拦截的
                     iosInterceptFlag = false
-                    // 如果有别的指头摸过了，那么就return false。这样后续的move..等事件也不会再来找这个View了
+                    // 如果有别的指头摸过了，那么就 return false。这样后续的 move..等事件也不会再来找这个 View 了
                     if (isTouching) {
                         return false
                     } else {
-                        // 第一个摸的指头，赶紧改变标志，宣誓主权
+                        // 第一个摸的指头，改变标志
                         isTouching = true
                     }
                     mLastP[ev.rawX] = ev.rawY
                     // 判断手指起始落点，如果距离属于滑动了，就屏蔽一切点击事件
                     mFirstP[ev.rawX] = ev.rawY
-                    // 如果down，view和cacheview不一样，则立马让它还原。且把它置为null
+                    // 如果 down，view 和 cacheview 不一样，则立马让它还原且把它置为 null
                     if (mViewCache != null) {
                         if (mViewCache !== this) {
                             mViewCache?.smoothClose()
-                            // IOS模式开启的话，且当前有侧滑菜单的View，且不是自己的，就该拦截事件咯
+                            // IOS 模式开启的话，且当前有侧滑菜单的 View，且不是自己的，就该拦截事件咯
                             iosInterceptFlag = isIos
                         }
                         // 只要有一个侧滑菜单处于打开状态， 就不给外层布局上下滑动了
                         parent.requestDisallowInterceptTouchEvent(true)
                     }
-                    // 求第一个触点的id， 此时可能有多个触点，但至少一个，计算滑动速率用
+                    // 求第一个触点的 id， 此时可能有多个触点，但至少一个计算滑动速率用
                     mPointerId = ev.getPointerId(0)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // IOS模式开启的话，且当前有侧滑菜单的View，且不是自己的，就该拦截事件咯。滑动也不该出现
+                    // IOS 模式开启的话，且当前有侧滑菜单的 View，且不是自己的，就该拦截事件滑动也不该出现
                     if (iosInterceptFlag) {
                         return true
                     }
                     val gap = mLastP.x - ev.rawX
-                    // 为了在水平滑动中禁止父类ListView等再竖直滑动 修改此处，使屏蔽父布局滑动更加灵敏
+                    // 为了在水平滑动中禁止父类 ListView 等再竖直滑动修改此处，使屏蔽父布局滑动更加灵敏
                     if (abs(gap.toDouble()) > 10 || abs(scrollX.toDouble()) > 10) {
                         parent.requestDisallowInterceptTouchEvent(true)
                     }
-                    // 仿QQ，侧滑菜单展开时，点击内容区域，关闭侧滑菜单。begin
+                    // 仿 QQ 侧滑菜单展开时，点击内容区域，关闭侧滑菜单 begin
                     if (abs(gap.toDouble()) > mScaleTouchSlop) {
                         isUnMoved = false
                     }
-                    // 仿QQ，侧滑菜单展开时，点击内容区域，关闭侧滑菜单。end 滑动使用scrollBy
+                    // 仿 QQ 侧滑菜单展开时，点击内容区域，关闭侧滑菜单 end 滑动使用 scrollBy
                     scrollBy((gap).toInt(), 0)
-                    // 越界修正 左滑
+                    // 越界修正 -> 左滑
                     if (isLeftSwipe) {
                         if (scrollX < 0) {
                             scrollTo(0, 0)
@@ -293,11 +293,11 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                     mLastP[ev.rawX] = ev.rawY
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    // 判断手指起始落点，如果距离属于滑动了，就屏蔽一切点击事件。
+                    // 判断手指起始落点，如果距离属于滑动了就屏蔽一切点击事件
                     if (abs((ev.rawX - mFirstP.x).toDouble()) > mScaleTouchSlop) {
                         isUserSwiped = true
                     }
-                    // IOS模式开启的话，且当前有侧滑菜单的View，且不是自己的，就该拦截事件咯。滑动也不该出现 且滑动了才判断是否要收起、展开menu
+                    // IOS 模式开启的话，且当前有侧滑菜单的 View 且不是自己的，就该拦截事件，滑动也不该出现。且滑动了才判断是否要收起、展开menu
                     if (!iosInterceptFlag) {
                         // 求伪瞬时速度
                         verTracker?.computeCurrentVelocity(1000, mMaxVelocity.toFloat())
@@ -307,29 +307,29 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                             if (velocityX < -1000) {
                                 // 左滑
                                 if (isLeftSwipe) {
-                                    // 平滑展开Menu
+                                    // 平滑展开 Menu
                                     smoothExpand()
                                 } else {
-                                    // 平滑关闭Menu
+                                    // 平滑关闭 Menu
                                     smoothClose()
                                 }
                             } else {
                                 // 左滑
                                 if (isLeftSwipe) {
-                                    // 平滑关闭Menu
+                                    // 平滑关闭 Menu
                                     smoothClose()
                                 } else {
-                                    //平滑展开Menu
+                                    //平滑展开 Menu
                                     smoothExpand()
                                 }
                             }
                         } else {
                             // 否则就判断滑动距离
                             if (abs(scrollX.toDouble()) > mLimit) {
-                                // 平滑展开Menu
+                                // 平滑展开 Menu
                                 smoothExpand()
                             } else {
-                                // 平滑关闭Menu
+                                // 平滑关闭 Menu
                                 smoothClose()
                             }
                         }
@@ -346,7 +346,7 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     /**
-     * @param event 向VelocityTracker添加MotionEvent
+     * @param event 向 VelocityTracker 添加 MotionEvent
      */
     private fun acquireVelocityTracker(event: MotionEvent?) {
         if (null == mVelocityTracker) {
@@ -356,7 +356,7 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     /**
-     * 释放VelocityTracker
+     * 释放 VelocityTracker
      */
     private fun releaseVelocityTracker() {
         if (null != mVelocityTracker) {
@@ -377,24 +377,24 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                     }
                 }
                 MotionEvent.ACTION_UP -> {
-                    // 为了在侧滑时，屏蔽子View的点击事件
+                    // 为了在侧滑时，屏蔽子 View 的点击事件
                     if (isLeftSwipe) {
                         if (scrollX > mScaleTouchSlop) {
-                            // 这里判断落点在内容区域屏蔽点击，内容区域外，允许传递事件继续向下的的
+                            // 判断落点在内容区域屏蔽点击，内容区域外，允许传递事件继续向下
                             if (ev.x < width - scrollX) {
-                                // 仿QQ，侧滑菜单展开时，点击内容区域，关闭侧滑菜单
+                                // 仿 QQ 侧滑菜单展开时，点击内容区域关闭侧滑菜单
                                 if (isUnMoved) {
                                     smoothClose()
                                 }
-                                // true表示拦截
+                                // true 表示拦截
                                 return true
                             }
                         }
                     } else {
                         if (-scrollX > mScaleTouchSlop) {
-                            // 点击范围在菜单外 屏蔽
+                            // 点击范围在菜单外屏蔽
                             if (ev.x > -scrollX) {
-                                // 仿QQ，侧滑菜单展开时，点击内容区域，关闭侧滑菜单
+                                // 仿 QQ 侧滑菜单展开时，点击内容区域关闭侧滑菜单
                                 if (isUnMoved) {
                                     smoothClose()
                                 }
@@ -402,15 +402,15 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
                             }
                         }
                     }
-                    // 判断手指起始落点，如果距离属于滑动了，就屏蔽一切点击事件。
+                    // 判断手指起始落点，如果距离属于滑动了，就屏蔽一切点击事件
                     if (isUserSwiped) {
                         return true
                     }
                 }
             }
-            // 模仿IOS 点击其他区域关闭
+            // 模仿 IOS 点击其他区域关闭
             if (iosInterceptFlag) {
-                // IOS模式开启，且当前有菜单的View，且不是自己的 拦截点击事件给子View
+                // IOS 模式开启，且当前有菜单的 View 且不是自己的，拦截点击事件给子 View
                 return true
             }
         }
@@ -418,9 +418,9 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     /**
-     * 每次ViewDetach的时候，判断一下 ViewCache是不是自己，如果是自己，关闭侧滑菜单，且ViewCache设置为null
-     * 1) 防止内存泄漏(ViewCache是一个静态变量)
-     * 2) 侧滑删除后自己后，这个View被Recycler回收，复用，下一个进入屏幕的View的状态应该是普通状态，而不是展开状态
+     * 每次 ViewDetach 的时候，判断一下  ViewCache 是不是自己，如果是自己，关闭侧滑菜单，且 ViewCache 设置为 null
+     * 1) 防止内存泄漏 (ViewCache 是一个静态变量)
+     * 2) 侧滑删除后自己后，这个 View 被 Recycler 回收，复用，下一个进入屏幕的 View 的状态应该是普通状态，而不是展开状态
      */
     override fun onDetachedFromWindow() {
         if (this === mViewCache) {
@@ -441,9 +441,9 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     fun smoothExpand() {
-        // 展开就加入ViewCache：
+        // 展开就加入 ViewCache
         mViewCache = this
-        // 侧滑菜单展开，屏蔽content长按
+        // 侧滑菜单展开，屏蔽 content 长按
         if (null != mContentView) {
             mContentView?.isLongClickable = false
         }
@@ -497,8 +497,8 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     /**
-     * 快速关闭,用于 点击侧滑菜单上的选项,同时想让它快速关闭(删除 置顶)这个方法在ListView里是必须调用的
-     * 在RecyclerView里，视情况而定，如果是mAdapter.notifyItemRemoved(pos)方法不用调用。
+     * 快速关闭 (用于点击侧滑菜单上的选项,同时想让它快速关闭 (删除 置顶) 这个方法在 ListView 里是必须调用的)
+     * 在 RecyclerView 里，视情况而定，如果是 mAdapter.notifyItemRemoved(pos) 方法不用调用
      */
     fun quickClose() {
         if (this === mViewCache) {
@@ -511,42 +511,51 @@ class SwipeMenu @JvmOverloads constructor(context: Context, attrs: AttributeSet?
     }
 
     /**
+     * 侧滑功能是否开启
+     */
+    fun isSwipeEnable(): Boolean {
+        return isSwipeEnable
+    }
+
+    /**
+     * 左滑出菜单是否开启
+     */
+    fun isLeftSwipe(): Boolean {
+        return isLeftSwipe
+    }
+
+    /**
+     * IOS 阻塞式交互是否开启
+     */
+    fun isIos(): Boolean {
+        return isIos
+    }
+
+    /**
      * 设置侧滑功能开关
      */
     fun setSwipeEnable(swipeEnable: Boolean) {
         isSwipeEnable = swipeEnable
     }
 
-    fun isSwipeEnable(): Boolean {
-        return isSwipeEnable
-    }
-
     /**
-     * 设置是否开启IOS阻塞式交互 (回弹阻尼)
-     */
-    fun setIos(ios: Boolean): SwipeMenu {
-        isIos = ios
-        return this
-    }
-
-    fun isIos(): Boolean {
-        return isIos
-    }
-
-    /**
-     * 设置是否开启左滑出菜单，设置false 为右滑出菜单
+     * 设置是否开启左滑出菜单，设置 false 为右滑出菜单
      */
     fun setLeftSwipe(leftSwipe: Boolean): SwipeMenu {
         isLeftSwipe = leftSwipe
         return this
     }
 
-    fun isLeftSwipe(): Boolean {
-        return isLeftSwipe
+    /**
+     * 设置是否开启 IOS 阻塞式交互 (回弹阻尼)
+     */
+    fun setIos(ios: Boolean): SwipeMenu {
+        isIos = ios
+        return this
     }
 
     /**
-     * 返回ViewCache
+     * 返回 ViewCache
      */
     fun getViewCache(): SwipeMenu? {
         return mViewCache
