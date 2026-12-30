@@ -26,13 +26,13 @@ import com.example.framework.utils.logE
  * 帮助处理 WebView 的内存泄漏问题的类，传入一个将用来装填 WebView 的 ViewGroup
  */
 @SuppressLint("SetJavaScriptEnabled", "SourceLockedOrientationActivity")
-class WebUtil(host: Any, private val mContainer: ViewGroup?) : DefaultLifecycleObserver {
+class WebUtil(host: Any, private val container: ViewGroup?) : DefaultLifecycleObserver {
     private val activity = when (host) {
         // Activity（兼容所有现代 Activity）
         is FragmentActivity -> host
         // AndroidX Fragment
         is Fragment -> host.requireActivity()
-        // 旧系统Fragment
+        // 旧系统 Fragment
         is android.app.Fragment -> throw RuntimeException("android.app.Fragment is deprecated and not supported!")
         // 不认识的类型
         else -> throw IllegalArgumentException("Unsupported host type: ${host::class.java.name}")
@@ -44,30 +44,30 @@ class WebUtil(host: Any, private val mContainer: ViewGroup?) : DefaultLifecycleO
 
     init {
         activity.lifecycle.addObserver(this)
-        initWebView()
+        initView()
     }
 
-    private fun initWebView() {
+    private fun initView() {
         if (activity.isFinishing || activity.isDestroyed) return
         try {
             // 使用 Activity 上下文创建，规避全局上下文渲染/泄漏问题
             webView = WebView(activity)
         } catch (_: RuntimeException) {
-            // 这里捕捉一个webview不存在的bug
+            // 这里捕捉一个 webview 不存在的 bug
             activity.finish()
             return
         }
         val mWebView = webView ?: return
-        mContainer?.addView(mWebView)
-        mWebView.apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isHorizontalScrollBarEnabled = false
-            isVerticalScrollBarEnabled = false
-            isFocusable = true
-            isFocusableInTouchMode = true
-            webSettings = settings
+        container?.addView(mWebView)
+        mWebView.let {
+            it.setBackgroundColor(Color.TRANSPARENT)
+            it.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            it.overScrollMode = View.OVER_SCROLL_NEVER
+            it.isHorizontalScrollBarEnabled = false
+            it.isVerticalScrollBarEnabled = false
+            it.isFocusable = true
+            it.isFocusableInTouchMode = true
+            webSettings = it.settings
             webSettings?.apply {
                 // 启用 DOM 存储（LocalStorage 和 SessionStorage），让网页可以在本地存储数据，很多现代网页依赖此功能正常运行。
                 domStorageEnabled = true
@@ -112,58 +112,6 @@ class WebUtil(host: Any, private val mContainer: ViewGroup?) : DefaultLifecycleO
         }
     }
 
-    fun onShowCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
-        activity.apply {
-            // 屏幕强制横屏
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            // 把原 WebView 隐藏
-            webView.invisible()
-            // 已经存在全屏视图 → 先关闭旧全屏，直接返回
-            if (customView != null) {
-                callback?.onCustomViewHidden()
-                return
-            }
-            // 保存系统传过来的视频View 和 回调对象
-            customView = view
-            customViewCallback = callback
-            // 把视频View 添加到 Activity 顶层 DecorView（全局最上层）
-            val decor = window.decorView as? FrameLayout
-            decor?.addView(view)
-            customView.visible()
-        }
-    }
-
-    fun onHideCustomView() {
-        activity.apply {
-            // 如果已经是竖屏，直接返回（防重复执行）
-            if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) return
-            // 切回竖屏
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            customView.gone()
-            // 从顶层 DecorView 移除全屏视频View
-            val decor = window.decorView as? FrameLayout
-            try {
-                decor?.removeView(customView)
-            } catch (e: Exception) {
-                e.logE()
-            }
-            // 通知 WebView「全屏已关闭」
-            customViewCallback?.onCustomViewHidden()
-            // 清空全局缓存、恢复原WebView显示
-            customView = null
-            customViewCallback = null
-            webView.visible()
-        }
-    }
-
-    fun getWebView(): WebView? {
-        return webView
-    }
-
-    fun getWebSettings(): WebSettings? {
-        return webSettings
-    }
-
     override fun onResume(owner: LifecycleOwner) {
         super.onResume(owner)
         webView?.onResume()
@@ -192,26 +140,78 @@ class WebUtil(host: Any, private val mContainer: ViewGroup?) : DefaultLifecycleO
         customView = null
         customViewCallback = null
         // 销毁 webview
-        webView?.let { web ->
+        webView?.let {
             // 移除进度条延迟任务
-            web.clearWebClientTask()
+            it.clearWebClientTask()
             // 停止加载，清空页面
-            web.stopLoading()
-            web.loadUrl("about:blank")
-            web.clearWebData()
+            it.stopLoading()
+            it.loadUrl("about:blank")
+            it.clearWebData()
             // 生命周期暂停
-            web.onPause()
+            it.onPause()
             // 清理视图缓存
-            web.destroyDrawingCache()
-            web.removeAllViews()
+            it.destroyDrawingCache()
+            it.removeAllViews()
             // 先从父容器移除，再 destroy，大幅降低内存泄漏
-            (web.parent as? ViewGroup)?.removeView(web)
+            (it.parent as? ViewGroup)?.removeView(it)
             // destroy() 会终止 WebView 所有操作，若 clear() 在 destroy() 之后，可能清理不彻底
-            web.destroy()
+            it.destroy()
         }
-        mContainer?.removeAllViews()
         webView = null
         webSettings = null
+        container?.removeAllViews()
+    }
+
+    fun onShowCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
+        activity.let {
+            // 屏幕强制横屏
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            // 把原 WebView 隐藏
+            webView.invisible()
+            // 已经存在全屏视图 → 先关闭旧全屏，直接返回
+            if (customView != null) {
+                callback?.onCustomViewHidden()
+                return
+            }
+            // 保存系统传过来的视频View 和 回调对象
+            customView = view
+            customViewCallback = callback
+            // 把视频 View 添加到 Activity 顶层 DecorView（全局最上层）
+            val decor = it.window.decorView as? FrameLayout
+            decor?.addView(view)
+            customView.visible()
+        }
+    }
+
+    fun onHideCustomView() {
+        activity.let {
+            // 如果已经是竖屏，直接返回（防重复执行）
+            if (it.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) return
+            // 切回竖屏
+            it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            customView.gone()
+            // 从顶层 DecorView 移除全屏视频View
+            val decor = it.window.decorView as? FrameLayout
+            try {
+                decor?.removeView(customView)
+            } catch (e: Exception) {
+                e.logE()
+            }
+            // 通知 WebView「全屏已关闭」
+            customViewCallback?.onCustomViewHidden()
+            // 清空全局缓存、恢复原WebView显示
+            customView = null
+            customViewCallback = null
+            webView.visible()
+        }
+    }
+
+    fun getWebView(): WebView? {
+        return webView
+    }
+
+    fun getWebSettings(): WebSettings? {
+        return webSettings
     }
 
 }

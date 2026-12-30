@@ -54,9 +54,7 @@ abstract class BaseAdapter<T> : RecyclerView.Adapter<BaseViewDataBindingHolder> 
     /**
      * 默认是返回集合
      */
-    constructor() {
-        data = ArrayList()
-    }
+    constructor() : this(ArrayList())
 
     /**
      * 传入对象的方法
