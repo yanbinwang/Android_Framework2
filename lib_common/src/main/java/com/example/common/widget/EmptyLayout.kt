@@ -46,8 +46,15 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private val binding by lazy { ViewEmptyBinding.bind(context.inflate(R.layout.view_empty)) }
     private var fullScreen = false
     private var ivLeft: ImageView? = null
-    private var state: EmptyLayoutState = EmptyLayoutState.Loading
+    private var state: EmptyState = EmptyState.LOADING
     private var listener: ((result: Boolean) -> Unit)? = null
+
+    /**
+     * 状态枚举
+     */
+    enum class EmptyState {
+        LOADING, EMPTY, ERROR
+    }
 
     init {
         // 是否是全屏
@@ -116,7 +123,7 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
      */
     fun loading() {
         appear(300)
-        state = EmptyLayoutState.Loading
+        state = EmptyState.LOADING
         fullScreenState()
         binding.ivEmpty.gone()
         binding.tvEmpty.setI18nRes(R.string.dataLoading)
@@ -128,7 +135,7 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
      */
     fun empty(resId: Int? = null, resText: Int? = null, resRefreshText: Int? = null, iconWidth: Int? = null, iconHeight: Int? = null) {
         appear(300)
-        state = EmptyLayoutState.Empty
+        state = EmptyState.EMPTY
         fullScreenState()
         if (null != iconWidth && null != iconHeight) binding.ivEmpty.size(iconWidth, iconHeight)
         binding.ivEmpty.setResource(resId ?: R.mipmap.bg_data_empty)
@@ -149,7 +156,7 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
      */
     fun error(resId: Int? = null, resText: Int? = null, resRefreshText: Int? = null, iconWidth: Int? = null, iconHeight: Int? = null) {
         appear(300)
-        state = EmptyLayoutState.Error
+        state = EmptyState.ERROR
         fullScreenState()
         if (null != iconWidth && null != iconHeight) binding.ivEmpty.size(iconWidth, iconHeight)
         if (!isNetworkAvailable()) {
@@ -180,15 +187,15 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
      * 获取当前状态
      */
     fun isLoading(): Boolean {
-        return state is EmptyLayoutState.Loading
+        return state == EmptyState.LOADING
     }
 
     fun isEmpty(): Boolean {
-        return state is EmptyLayoutState.Empty
+        return state == EmptyState.EMPTY
     }
 
     fun isError(): Boolean {
-        return state is EmptyLayoutState.Error
+        return state == EmptyState.ERROR
     }
 
     /**
@@ -232,15 +239,6 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
      */
     fun setOnEmptyRefreshListener(listener: ((result: Boolean) -> Unit)) {
         this.listener = listener
-    }
-
-    /**
-     * 状态封闭类
-     */
-    sealed class EmptyLayoutState {
-        data object Loading : EmptyLayoutState()
-        data object Empty : EmptyLayoutState()
-        data object Error : EmptyLayoutState()
     }
 
 }
