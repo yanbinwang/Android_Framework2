@@ -9,6 +9,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -37,13 +38,18 @@ import com.example.framework.utils.function.value.toSafeInt
 /**
  * 读取 mipmap 下的图片
  */
-fun Context?.decodeResource(id: Int): Bitmap? {
+fun Context?.decodeResource(id: Int, opts: BitmapFactory.Options? = null): Bitmap? {
     this ?: return null
-    return BitmapFactory.decodeResource(this.resources, id)
+    return BitmapFactory.decodeResource(this.resources, id, opts)
 }
 
 /**
- * 获取 asset 下的图片
+ * 读取 assets 目录下文件并解码 Bitmap
+ * @param filePath assets 内相对路径
+ * @param outPadding 输出矩形，仅对 NinePatch(.9.png) 生效，接收 .9 图定义的内容内边距；普通图片该值无意义，传 null 即可
+ * @param opts 解码参数，可配置 inJustDecodeBounds 只获取尺寸、采样等
+ * @return 解码成功返回 Bitmap；上下文为空、文件不存在、解码异常返回 null
+ * 注意：属于阻塞 IO + 图像解码，禁止主线程直接调用；协程使用建议外层 withContext(Dispatchers.IO)
  * "share/img_order_share_logo.webp".decodeAsset()
  * 配置高清解码参数
  * val options = BitmapFactory.Options().apply {
@@ -55,11 +61,13 @@ fun Context?.decodeResource(id: Int): Bitmap? {
  * inMutable = false
  * }
  */
-fun Context?.decodeAsset(filePath: String, opts: BitmapFactory.Options? = null): Bitmap? {
+fun Context?.decodeAssets(filePath: String, outPadding: Rect? = null, opts: BitmapFactory.Options? = null): Bitmap? {
     this ?: return null
-    return this.assets.open(filePath).use {
-        BitmapFactory.decodeStream(it, null, opts)
-    }
+    return runCatching {
+        assets.open(filePath).use {
+            BitmapFactory.decodeStream(it, outPadding, opts)
+        }
+    }.getOrNull()
 }
 
 /**
