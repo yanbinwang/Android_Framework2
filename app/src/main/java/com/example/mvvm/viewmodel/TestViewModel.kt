@@ -22,7 +22,7 @@ import com.example.common.network.repository.withHandling
 import com.example.common.utils.builder.suspendingSaveBit
 import com.example.common.utils.builder.suspendingSaveView
 import com.example.common.utils.builder.toast
-import com.example.common.utils.function.decodeAsset
+import com.example.common.utils.function.decodeAssets
 import com.example.common.utils.function.decodeOriginalDimensions
 import com.example.common.utils.function.decodeResource
 import com.example.common.utils.function.insertImageResolver
@@ -235,7 +235,7 @@ class TestViewModel : BaseViewModel() {
         return withContext(IO) {
             mContext?.let {
                 // 获取分享背景图片
-                val shareBg = it.decodeAsset("share/bg_kol_invite_info.webp", BitmapFactory.Options().apply {
+                val shareBg = it.decodeAssets("share/bg_kol_invite_info.webp", opts = BitmapFactory.Options().apply {
                     // 强制用最高精度格式（支持透明+全色域，4字节/像素）
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                     // 禁用系统自动缩放（避免加载时就压缩像素）
