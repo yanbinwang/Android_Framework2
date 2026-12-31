@@ -13,6 +13,7 @@ import com.example.common.utils.toJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Dispatchers.Main
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
@@ -51,8 +52,8 @@ suspend fun <T> request(
 }
 
 /**
- * 1.列表的网络请求在flow内使用时，如果请求失败，我需要在上抛异常前把此次页数减1，并且对recyclerview做一些操作，故而需要有个err回调
- * 2.整体的err可以被catch到，通过withHandling扩展函数来实现调用
+ * 1) 列表的网络请求在flow内使用时，如果请求失败，我需要在上抛异常前把此次页数减1，并且对 recyclerview 做一些操作，故而需要有个 err 回调
+ * 2) 整体的 err 可以被 catch 到，通过 withHandling 扩展函数来实现调用
  */
 suspend fun <T> requestLayer(
     coroutineScope: suspend CoroutineScope.() -> ApiResponse<T>,
@@ -78,7 +79,7 @@ suspend fun <T> requestLayer(
 }
 
 /**
- * 如果外层嵌套了flow，且flow也写了catch，会导致内部的catch不自信，外层抢先一步获取
+ * 如果外层嵌套了 flow，且 flow 也写了 catch，会导致内部的 catch 不自信，外层抢先一步获取
  * 直接在flow的emit这catch，抓取到此次异常
  * try {
  *     emit(requestLayer(coroutineScope, err))
@@ -107,7 +108,7 @@ suspend fun <T> requestAffair(
 }
 
 /**
- * flow如果不调用collect是不会执行数据流通的
+ * flow 如果不调用 collect 是不会执行数据流通的
  * 1）如果 Flow 没有更多元素可发射（例如 flowOf(1, 2, 3) 发射完最后一个元素后自动结束）。
  * 或者在自定义 flow 构建器中，**主动调用 cancel()** 终止流
  * 2）如果在 Flow 执行过程中（包括上游操作符或 emit 本身）抛出未捕获的异常，Flow 会被取消
@@ -156,6 +157,44 @@ private fun wrapper(exception: Throwable): ResponseWrapper {
         else -> ResponseWrapper(FAILURE, "", RuntimeException("Unhandled error: ${exception::class.java.simpleName} - ${exception.message}", exception))
     }
     return wrapper
+}
+
+/**
+ * 展示 loading，保证至少显示 [minShowMs]
+ * 不接管业务并发，业务自行管理 async/await
+ * 【约定】仅业务成功时补足最小展示时长；业务异常时立刻关闭 loading，不延时，快速抛出给到外层 toast
+ * @param minShowMs 最小展示时长 ms
+ * viewModelScope.launch {
+ *     runCatching {
+ *         showLoadingWithMinDuration(mView, 2000) {
+ *             coroutineScope {
+ *                 val a = async { taskA() }
+ *                 val b = async { taskB() }
+ *                 awaitAll(a, b)
+ *                 // 拿到结果
+ *             }
+ *         }
+ *     }.onSuccess {}.onFailure {}
+ * }
+ */
+suspend fun <T> showLoadingWithMinDuration(
+    view: BaseView? = null,
+    minShowMs: Long = 2000L,
+    block: suspend () -> T
+): T {
+    val start = System.currentTimeMillis()
+    view?.showDialog()
+    return try {
+        val result = block()
+        val elapsed = System.currentTimeMillis() - start
+        val remain = minShowMs - elapsed
+        if (remain > 0) {
+            delay(remain)
+        }
+        result
+    } finally {
+        view?.hideDialog()
+    }
 }
 
 /**
