@@ -441,13 +441,20 @@ fun Drawable.scaleToSize(context: Context, targetWidth: Int, targetHeight: Int =
 }
 
 /**
- * 获取一个 View 的缓存视图
+ * 获取 View 截图缓存 Bitmap
+ * @param targetWidth 目标缩放宽，和 targetHeight 同时非空才执行缩放
+ * @param targetHeight 目标缩放高，和 targetWidth 同时非空才执行缩放
+ * @param needBg 是否填充白色背景；true → RGB_565（无透明，内存减半），false → ARGB_8888（保留透明通道）
+ * @return 截图 Bitmap；View 为空 / 宽高无效 / 绘制异常 返回 null
+ * 注意：View 需要完成 layout，width、height > 0；缩放时原图由 scaleBitmap 按需回收；不缩放时由调用方负责回收 bitmap
  */
 fun View?.getBitmap(targetWidth: Int? = null, targetHeight: Int? = null, needBg: Boolean = true): Bitmap? {
     this ?: return null
     return try {
+        if (width <= 0 || height <= 0) return null
         // RGB_565 格式（仅支持 RGB 三色，不支持透明，内存占用是 ARGB_8888 的一半）
-        val screenshot = createBitmap(width, height, if (needBg) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
+        val config = if (needBg) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        val screenshot = createBitmap(width, height, config)
         val canvas = Canvas(screenshot)
         if (needBg) canvas.drawColor(Color.WHITE)
         draw(canvas)
@@ -476,7 +483,7 @@ fun View.loadLayout(targetWidth: Int, targetHeight: Int = WRAP_CONTENT) {
     measure(widthSpec, heightSpec)
     // 强制布局（确保 View 有位置和尺寸）
     if (measuredWidth <= 0 || measuredHeight <= 0) {
-        throw IllegalStateException("View 测量失败，尺寸为0")
+        throw IllegalStateException("View 测量失败，尺寸为 0")
     }
     layout(0, 0, measuredWidth, measuredHeight)
 }
