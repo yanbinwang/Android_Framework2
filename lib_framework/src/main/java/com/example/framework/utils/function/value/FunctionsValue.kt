@@ -1,6 +1,7 @@
 package com.example.framework.utils.function.value
 
-import android.content.pm.PackageManager
+import android.app.ActivityManager
+import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -10,8 +11,9 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.annotation.ColorInt
 import com.example.framework.BuildConfig
+import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.withContext
 import java.io.BufferedReader
-import java.io.File
 import java.io.FileReader
 import java.math.BigDecimal
 import java.util.Locale
@@ -365,18 +367,83 @@ fun isDrawableSameOrigin(d1: Drawable?, d2: Drawable?): Boolean {
     }
 }
 
+///**
+// * 检测设备是否已 Root
+// * 综合判断：特征文件 + su 命令可用性 + 已知 Root 管理器包名
+// * 注意：此方法仅为启发式检测，无法做到 100% 准确，且可能被 SELinux/沙箱拦截
+// */
+//fun mobileIsRoot(): Boolean {
+//    return try {
+//        val legacyPaths = arrayOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/vendor/bin/su", "/data/local/bin/su")
+//        legacyPaths.any { File(it).exists() }
+//    } catch (_: Exception) {
+//        false
+//    }
+//}
+//
+///**
+// * 增强版 Root 检测
+// * 此方法为启发式检测，无法覆盖已隐藏包名的 Magisk/KSU/APatch 等现代方案
+// * @param packageManager 通过 context(Application Context皆可) 获取
+// * @param extraRootPackages 额外的 Root 管理器包名集合（由业务方按需传入）
+// * @return true 表示检测到 Root 迹象
+// */
+//fun mobileIsRootEnhanced(packageManager: PackageManager, extraRootPackages: Set<String> = emptySet()): Boolean {
+//    if (mobileIsRoot()) return true
+//    val knownPackages = setOf("com.topjohnwu.magisk", "me.weishu.kernelsu", "me.bmax.apatch") + extraRootPackages
+//    return try {
+//        packageManager.getInstalledPackages(0).any { it.packageName in knownPackages }
+//    } catch (_: Exception) {
+//        false
+//    }
+//}
+
 /**
- * 获取 Android 总运行内存大小 (byte)
+ * 别名，等价 apply，用于初始化配置块
+ *  fun init() = frag.execute {
+ *      //...
+ *  }
  */
-fun totalMemory(): Long {
-    return try {
-        BufferedReader(FileReader("/proc/meminfo"), 8192).use { reader ->
-            val parts = reader.readLine().split("\\s+".toRegex())
-            parts.getOrNull(1)?.toLongOrNull()?.times(1024) ?: 0L
+inline fun <T> T.execute(block: T.() -> Unit) = apply(block)
+
+/**
+ * 获取设备总内存 byte
+ * 优先 ActivityManager 官方接口；/proc/meminfo 仅作为埋点兜底
+ * @param context 建议传入 ApplicationContext，避免使用已销毁的 Activity Context
+ */
+// 匹配连续空白，用于 meminfo 字段拆分
+private val REG_MULTI_WHITE_SPACE = Regex("\\s+")
+
+suspend fun suspendingTotalMemory(context: Context): Long {
+    return withContext(IO) {
+        try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@withContext 0L
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            if (memInfo.totalMem > 0) return@withContext memInfo.totalMem
+//            // 只读取第一行 (/proc/meminfo 第一行绝大多数 Android 设备是这样，但不是内核强制保证顺序)
+//            BufferedReader(FileReader("/proc/meminfo"), 8192).use { reader ->
+//                val parts = reader.readLine().split("\\s+".toRegex())
+//                parts.getOrNull(1)?.toLongOrNull()?.times(1024) ?: 0L
+//            }
+            BufferedReader(FileReader("/proc/meminfo"), 8192).use { reader ->
+                var line: String?
+                while (true) {
+                    line = reader.readLine()
+                    line ?: break
+                    if (line.startsWith("MemTotal:")) {
+                        val parts = line.split(REG_MULTI_WHITE_SPACE)
+                        return@withContext parts.getOrNull(1)
+                            ?.toLongOrNull()
+                            ?.times(1024) ?: 0L
+                    }
+                }
+                0L
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            0L
         }
-    } catch (e: Exception) {
-        e.printStackTrace()
-        0L
     }
 }
 
@@ -385,59 +452,26 @@ fun totalMemory(): Long {
  * 1) arm64原生设备内核默认无 model name / Processor，会返回空，厂商未魔改则不提供该信息
  * 2) minSdk23 targetSdk37 可用；读取/proc非官方SDK，存在未来被Google限制风险
  */
-fun cpuModelName(): String {
-    return try {
-        BufferedReader(FileReader("/proc/cpuinfo")).useLines { lines ->
-            // 优先取 model name (x86/部分ARM)，其次取 Processor (传统ARM)
-            lines
-                .firstOrNull {
-                    it.startsWith("model name") || it.startsWith("Processor")
-                }
-                ?.split(":\\s+".toRegex(), limit = 2)
-                ?.getOrNull(1)
-                ?.trim()
-                ?.takeIf { it.isNotBlank() } ?: ""
+// 匹配冒号加后续空白，用于 cpuinfo 键: 值 拆分
+private val REG_KEY_VALUE_COLON = Regex(":\\s+")
+
+suspend fun suspendingCpuModelName(): String {
+    return withContext(IO) {
+        try {
+            BufferedReader(FileReader("/proc/cpuinfo")).useLines { lines ->
+                // 优先取 model name (x86/部分ARM)，其次取 Processor (传统ARM)
+                lines
+                    .firstOrNull {
+                        it.startsWith("model name") || it.startsWith("Processor")
+                    }
+                    ?.split(REG_KEY_VALUE_COLON, limit = 2)
+                    ?.getOrNull(1)
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: ""
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            ""
         }
-    } catch (e: Exception) {
-        e.printStackTrace()
-        ""
     }
 }
-
-/**
- * 检测设备是否已 Root
- * 综合判断：特征文件 + su 命令可用性 + 已知 Root 管理器包名
- * 注意：此方法仅为启发式检测，无法做到 100% 准确，且可能被 SELinux/沙箱拦截
- */
-fun mobileIsRoot(): Boolean {
-    return try {
-        val legacyPaths = arrayOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/vendor/bin/su", "/data/local/bin/su")
-        legacyPaths.any { File(it).exists() }
-    } catch (_: Exception) {
-        false
-    }
-}
-
-/**
- * 增强版 Root 检测
- * 此方法为启发式检测，无法覆盖已隐藏包名的 Magisk/KSU/APatch 等现代方案
- * @param packageManager 通过 context(Application Context皆可) 获取
- * @param extraRootPackages 额外的 Root 管理器包名集合（由业务方按需传入）
- * @return true 表示检测到 Root 迹象
- */
-fun mobileIsRootEnhanced(packageManager: PackageManager, extraRootPackages: Set<String> = emptySet()): Boolean {
-    if (mobileIsRoot()) return true
-    val knownPackages = setOf("com.topjohnwu.magisk", "me.weishu.kernelsu", "me.bmax.apatch") + extraRootPackages
-    return try {
-        packageManager.getInstalledPackages(0).any { it.packageName in knownPackages }
-    } catch (_: Exception) {
-        false
-    }
-}
-
-/**
- *  fun init() = frag.execute {
- *      //...
- *  }
- */
-inline fun <T> T.execute(block: T.() -> Unit) = apply(block)
