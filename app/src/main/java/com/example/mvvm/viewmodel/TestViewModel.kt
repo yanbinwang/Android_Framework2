@@ -187,7 +187,8 @@ class TestViewModel : BaseViewModel() {
             flow {
                 coroutineScope {
                     val task1 = async { request({ CommonApi.instance.getVerificationApi(mapOf("key" to "value")) })?.apply { } }
-                    val task2 = async { request({ CommonApi.instance.getVerificationApi(mapOf("key" to "value")) })?.apply { } }
+//                    val task2 = async { request({ CommonApi.instance.getVerificationApi(mapOf("key" to "value")) })?.apply { } }
+                    val task2 = getUserDataAsync()
                     emit(awaitAll(task1, task2))
                 }
             }.withHandling(mView).collect {
