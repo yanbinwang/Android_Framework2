@@ -14,6 +14,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -30,7 +31,6 @@ import androidx.core.graphics.scale
 import com.example.common.R
 import com.example.framework.utils.function.color
 import com.example.framework.utils.function.font
-import com.example.framework.utils.function.value.orZero
 import com.example.framework.utils.function.value.toSafeFloat
 import com.example.framework.utils.function.value.toSafeInt
 
@@ -99,12 +99,11 @@ fun BitmapDrawable?.decodeDisplayDimensions(): IntArray {
 fun LayerDrawable?.getLayerInsets(targetItemIndex: Int): IntArray {
     this ?: return intArrayOf(0, 0, 0, 0)
     return try {
-        intArrayOf(
-            getLayerInsetStart(targetItemIndex).orZero,
-            getLayerInsetTop(targetItemIndex).orZero,
-            getLayerInsetEnd(targetItemIndex).orZero,
-            getLayerInsetBottom(targetItemIndex).orZero
-        )
+        val start = getLayerInsetStart(targetItemIndex)
+        val top = getLayerInsetTop(targetItemIndex)
+        val end = getLayerInsetEnd(targetItemIndex)
+        val bottom = getLayerInsetBottom(targetItemIndex)
+        intArrayOf(start, top, end, bottom)
     } catch (e: Exception) {
         e.printStackTrace()
         intArrayOf(0, 0, 0, 0)
@@ -121,9 +120,9 @@ fun String?.isDecodableImage(): Boolean {
             // 检查文件是否存在
             if (!path.isExists()) return@let false
             // 仅获取图片宽高信息
-            val dimensions = path.decodeOriginalDimensions()
+            val (width, height) = path.decodeOriginalDimensions()
             // 有效图片的宽高必须大于0
-            dimensions[0] > 0 && dimensions[1] > 0
+            width > 0 && height > 0
         } catch (e: Exception) {
             // 捕获文件操作异常
             e.printStackTrace()
@@ -141,9 +140,7 @@ fun Bitmap.CompressFormat.suffix(): String {
     return when (this) {
         Bitmap.CompressFormat.JPEG -> "jpg"
         Bitmap.CompressFormat.PNG -> "png"
-        Bitmap.CompressFormat.WEBP,
-        Bitmap.CompressFormat.WEBP_LOSSY,
-        Bitmap.CompressFormat.WEBP_LOSSLESS -> "webp"
+        Bitmap.CompressFormat.WEBP, Bitmap.CompressFormat.WEBP_LOSSY, Bitmap.CompressFormat.WEBP_LOSSLESS -> "webp"
         else -> "jpg"
     }
 }
@@ -169,9 +166,18 @@ fun Bitmap?.getCenterPixelColor(): Int {
 }
 
 /**
- * 1) decodeResource 读取到本地图片
- * 2) 通过 X.pt 转换想要的大小,调用该函数,取得特定的Icon
- * 3) 使用方式
+ * 创建自适应风格 Icon，自动版本兼容
+ * @param targetWidth 目标像素宽，>0
+ * @param targetHeight 目标像素高，>0
+ * @param filter 是否开启缩放抗锯齿
+ * @return 缩放后生成 Icon；原图为空 / 尺寸非法 / 缩放失败 返回 null
+ * 注意：
+ * 1) O+：TYPE_ADAPTIVE_BITMAP，系统会按 Launcher 蒙版裁切；预先缩放控制素材大小作为保底；
+ * 2) 低于 O：无自适应能力，降级为普通位图 Icon，原样展示；
+ * 3) 自适应图标建议主体放在中间安全区，避免被裁切；
+ *  (1) decodeResource 读取到本地图片
+ *  (2) 通过 X.pt 转换想要的大小，调用该函数，取得特定的 Icon
+ *  (3) 使用方式
  *   类型	                  创建方式	                          典型场景
  * 资源引用	        Icon.createWithResource(pkg, resId)	     应用内 drawable/mipmap
  * Bitmap	        Icon.createWithBitmap(bitmap)	         动态生成的图标
@@ -179,10 +185,16 @@ fun Bitmap?.getCenterPixelColor(): Int {
  * Data bytes	    Icon.createWithData(bytes, offset, len)	 内存中的原始图片数据
  * Adaptive Icon	Icon.createWithAdaptiveBitmap(bitmap)	 支持自适应裁剪的图标
  */
-fun Bitmap?.getIcon(targetWidth: Int, targetHeight: Int): Icon? {
+fun Bitmap?.getAdaptiveIcon(targetWidth: Int, targetHeight: Int, filter: Boolean = true): Icon? {
     this ?: return null
-    val bits = scaleBitmap(targetWidth, targetHeight)
-    return Icon.createWithBitmap(bits)
+    val scaledBitmap = scaleBitmap(targetWidth, targetHeight, filter) ?: return null
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        // 自适应位图 Icon，TYPE_ADAPTIVE_BITMAP，给快捷方式、分享表、启动器这类地方用；系统会按当前设备的图标蒙版（圆形 / 圆角 / 方圆形）去裁切它
+        Icon.createWithAdaptiveBitmap(scaledBitmap)
+    } else {
+        // 普通位图 Icon，TYPE_BITMAP，长啥样就原样展示，系统一般不会自动套设备蒙版；适合通知、普通小图标
+        Icon.createWithBitmap(scaledBitmap)
+    }
 }
 
 /**
@@ -192,7 +204,7 @@ fun Bitmap?.getIcon(targetWidth: Int, targetHeight: Int): Icon? {
  * @param targetWidth 目标宽度，必须大于0
  * @param targetHeight 目标高度，必须大于0
  * @param filter 是否启用抗锯齿，true 表示边缘更平滑
- * @return 缩放后的Bitmap，若原Bitmap为空或参数无效则返回null
+ * @return 缩放后的 Bitmap，若原 Bitmap 为空或参数无效则返回 null
  */
 fun Bitmap?.scaleBitmap(targetWidth: Int, targetHeight: Int, filter: Boolean = true): Bitmap? {
     this ?: return null
