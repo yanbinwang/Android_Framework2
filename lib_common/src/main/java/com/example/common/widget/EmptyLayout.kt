@@ -209,13 +209,13 @@ class EmptyLayout @JvmOverloads constructor(context: Context, attrs: AttributeSe
      * 2) 返回按钮点击后做别的操作setBack（onClick = {}）->不需要传activity
      */
     fun setFullScreen(activity: FragmentActivity? = null, resId: Int = R.mipmap.ic_btn_back, tintColor: Int = 0, onClick: () -> Unit = { activity?.finish() }) {
-        ivLeft.also {
+        ivLeft.let {
             it.setResource(resId)
             if (0 != tintColor) it.tint(tintColor)
             it.size(44.pt, 44.pt)
             it.padding(10.pt, 10.pt, 10.pt, 10.pt)
             it.margin(top = getStatusBarHeight())
-            click {
+            it.click {
                 onClick.invoke()
             }
         }
