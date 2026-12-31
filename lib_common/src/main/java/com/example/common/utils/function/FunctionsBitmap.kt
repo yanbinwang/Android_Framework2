@@ -123,20 +123,19 @@ fun LayerDrawable?.getLayerInsets(targetItemIndex: Int): IntArray {
  * inJustDecodeBounds=true 不会把图片放入内存，只会获取宽高，判断当前路径是否为图片，是的话捕获文件路径
  */
 fun String?.isDecodableImage(): Boolean {
-    return this?.let { path ->
-        try {
-            // 检查文件是否存在
-            if (!path.isExists()) return@let false
-            // 仅获取图片宽高信息
-            val (width, height) = path.decodeOriginalDimensions()
-            // 有效图片的宽高必须大于0
-            width > 0 && height > 0
-        } catch (e: Exception) {
-            // 捕获文件操作异常
-            e.printStackTrace()
-            false
-        }
-    } ?: false
+    this ?: return false
+    return try {
+        // 检查文件是否存在
+        if (!isExists()) return false
+        // 仅获取图片宽高信息
+        val (width, height) = decodeOriginalDimensions()
+        // 有效图片的宽高必须大于0
+        width > 0 && height > 0
+    } catch (e: Exception) {
+        // 捕获文件操作异常
+        e.printStackTrace()
+        false
+    }
 }
 
 /**
